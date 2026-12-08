@@ -48,7 +48,16 @@ class ReachyMiniBody(Body):
                    "in the room")
     mic_rate = 16000
     has_own_voice = True
-    can_play_audio = True
+    looks = {
+        "listening": "both antennas are upright",
+        "thinking": "both antennas lean out a little",
+        "hand": "one antenna swings out like a raised hand and the other stays upright",
+        "speaking": "both antennas lean out slightly",
+        "remind": "the raised antenna waves twice",
+        "nod": "its head dips and comes back",
+        "look": "its head turns that way (its body too, for a wide turn)",
+        "voice": "this computer's text-to-speech, from the robot's speaker (this computer's with --opt speaker=laptop)",
+    }
 
     def __init__(self, host: Optional[str] = None, port: int = 8000, speaker: str = "robot",
                  robot_mic: bool = False, hand: str = "right", look_height_m: float = 0.15,
@@ -67,6 +76,12 @@ class ReachyMiniBody(Body):
         self._motion = asyncio.Lock()
         self._stop = threading.Event()
         self._playing = False
+
+    @property
+    def can_play_audio(self) -> bool:
+        """Kairos's synthesized voice plays through the robot's speaker, or, when the laptop
+        speaks, through the laptop's (which needs sounddevice)."""
+        return self.speaker == "robot" or self.laptop.can_play_audio
 
     def _antennas(self, cue: Cue) -> list[float]:
         right, left = ANTENNAS_DEG[cue]

@@ -42,6 +42,9 @@ class Body:
     Optional: `mic` (else run the bridge with another microphone), `play` (for
     the agent's synthesized voice), `stop_speaking`, `remind`, `acknowledge`,
     `look_at`, `show_recording`, `connect`, `close`.
+
+    `kairos-check --body ...` (check.py) walks a body through all of these without a
+    brain, one step at a time, so you can see that each one does what it should.
     """
 
     #: Short name sent to the brain (it appears in recorded runs).
@@ -58,6 +61,11 @@ class Body:
     can_play_audio: bool = False
     #: Whether its microphone is echo-cancelled well enough to keep listening while it talks.
     hears_itself: bool = True
+    #: What a person should see or hear at each step of `kairos-check` (check.py), a few
+    #: words each, as in "its light ring is amber". Keys: "listening", "thinking", "hand",
+    #: "speaking", "remind", "nod", "look", "recording", "voice", and "controls" (what to
+    #: press to call on it). The check words any step left out in general terms.
+    looks: dict = {}
 
     # ── Lifecycle ───────────────────────────────────────────────────────
     def attach(self, bridge) -> None:

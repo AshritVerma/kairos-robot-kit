@@ -66,6 +66,16 @@ class NaoqiBody(Body):
     host_env = "NAO_HOST"
     robot = "NAO"
     led_groups_default = ("FaceLeds", "ChestLeds")
+    looks = {
+        "listening": "its eye lights are off (NAO's chest light too) and its arm is down",
+        "thinking": "its eye lights are blue",
+        "hand": "its eye lights are amber and one arm is up",
+        "speaking": "its eye lights are teal",
+        "remind": "its eye lights blink amber twice",
+        "nod": "its head dips and comes back",
+        "look": "its head turns that way",
+        "voice": "its own voice, with gestures (plain with --opt animated=0)",
+    }
     #: Right-arm angles in radians: shoulder pitch, shoulder roll, elbow yaw, elbow roll, wrist yaw, hand (0..1).
     arm_up = (-1.2, -0.3, 1.2, 0.4, 0.0, 1.0)
     arm_down = (1.45, -0.1, 1.2, 0.4, 0.1, 0.3)

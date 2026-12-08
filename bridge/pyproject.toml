@@ -26,6 +26,7 @@ test = ["pytest>=8", "pytest-asyncio>=0.23", "numpy>=1.24"]
 [project.scripts]
 kairos-bridge = "kairos_bridge.__main__:_cli"
 kairos-rehearse = "kairos_bridge.rehearse:_cli"
+kairos-check = "kairos_bridge.check:_cli"
 
 [tool.setuptools.packages.find]
 include = ["kairos_bridge*"]

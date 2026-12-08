@@ -52,6 +52,17 @@ class LaptopBody(Body):
     description = "you hear and speak through a laptop in the room"
     mic_rate = 16000
     has_own_voice = True
+    looks = {
+        "listening": 'this terminal prints "( listening )"',
+        "thinking": 'this terminal prints "( thinking… )"',
+        "hand": 'this terminal prints "[ ✋ I have a thought ]"',
+        "speaking": 'this terminal prints "( speaking )"',
+        "remind": "this terminal prints the hand line again",
+        "nod": 'this terminal prints "( nods )"',
+        "look": 'this terminal prints where it looks, such as "( looking 40° to the left )"',
+        "recording": 'this terminal prints "( ● recording the transcript, no audio )", then "( not recording )"',
+        "voice": "this computer's own text-to-speech, from its speakers",
+    }
 
     def __init__(self, quiet: bool = False, tts: Tts | None = None, output_device: str | None = None):
         """`tts`: the text-to-speech engine (default: the computer's own, tts.SystemTts).

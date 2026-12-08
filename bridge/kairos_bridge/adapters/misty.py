@@ -55,6 +55,16 @@ class MistyBody(Body):
     mic_rate = 16000
     has_own_voice = True
     can_play_audio = True
+    looks = {
+        "listening": "its chest light is off, its arm is down and its eyes are at rest",
+        "thinking": "its chest light breathes blue and its eyes glance aside",
+        "hand": 'its chest light is amber, one arm is up, and its screen says "I have a thought"',
+        "speaking": "its chest light is teal",
+        "remind": "its chest light blinks amber and its raised arm waves once",
+        "nod": "its head dips and comes back",
+        "look": "its head turns that way",
+        "voice": "its own voice, from its speaker",
+    }
 
     def __init__(self, host: Optional[str] = None, port: int = 80, hand: str = "right",
                  pubsub_url: Optional[str] = None, volume: Optional[int] = None, timeout: float = 5.0):

@@ -110,7 +110,13 @@ python -m kairos_bridge --body ros2 --mic laptop
 
 Every body keeps the same rules: it shows a sustained hand until it is called on, it never speaks on its own, it doesn't hear itself talk, and it says what it is when asked. With a microphone array, `--look-at doa` turns the robot toward whoever is speaking; `--multi jibo,diy` drives several bodies at once; `--mix-mic` lets Kairos hear a video call alongside the room ([docs/rooms.md](docs/rooms.md)).
 
-Jibo has run Kairos in a short pilot. The other robot bodies are tested against stand-ins for each robot's API, not yet on hardware; reports from people with the robots are welcome.
+Jibo has run Kairos in a short pilot. The other robot bodies are tested against stand-ins for each robot's API, not yet on hardware; reports from people with the robots are welcome. One command makes such a report. It walks a body through every cue, its voice, a nod, a turn each way, the recording sign and its microphone, without a brain, and asks after each step whether you saw it:
+
+```
+kairos-check --body furhat --host 192.168.1.50      # or python -m kairos_bridge.check
+```
+
+The report it prints leaves out addresses and names ([docs/adapters.md](docs/adapters.md#checking-a-body-without-a-brain)).
 
 ### 5. Write a body for your own robot
 
@@ -137,7 +143,7 @@ class MyRobot(Body):
 asyncio.run(Bridge(MyRobot(), "ws://127.0.0.1:8787/ws/audio").run())
 ```
 
-[docs/adapters.md](docs/adapters.md) walks through it: what each cue should look like, the optional methods, how to test a body without a brain. The brain's side is one WebSocket per session ([docs/protocol.md](docs/protocol.md)), so a body can also be written in any language that speaks WebSocket, as the browser body is.
+[docs/adapters.md](docs/adapters.md) walks through it: what each cue should look like, the optional methods, and how to check a body without a brain (`kairos-check` runs on your own class too). The brain's side is one WebSocket per session ([docs/protocol.md](docs/protocol.md)), so a body can also be written in any language that speaks WebSocket, as the browser body is.
 
 ### 6. Tune it for your room
 

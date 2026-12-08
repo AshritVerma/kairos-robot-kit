@@ -33,6 +33,17 @@ class Ros2Body(Body):
     name = "ros2"
     description = "you speak through a robot in the room"
     has_own_voice = True
+    looks = {  # what your own node receives; what the robot does with it is that node's
+        "listening": 'your node gets "listening" on the cue topic',
+        "thinking": 'your node gets "thinking" on the cue topic',
+        "hand": 'your node gets "hand" on the cue topic',
+        "speaking": 'your node gets "speaking" on the cue topic',
+        "remind": 'your node gets "hand" on the cue topic again',
+        "nod": 'your node gets "nod" on the gesture topic',
+        "look": "your node gets the direction in degrees on the look_at topic (NaN for rest)",
+        "voice": "your node gets the line on the say topic, and publishes speech_done when the robot has said it",
+        "controls": "publish std_msgs/Empty on the call_on topic",
+    }
 
     def __init__(self, prefix: str = "/kairos", mic_rate: int = 16000, description: str | None = None):
         try:

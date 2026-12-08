@@ -64,7 +64,7 @@ arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 firmware/esp32-kairo
 
 The sketch builds with the ESP32 Arduino core 2.0.x and 3.x/4.x (it drives the servos with the chip's LEDC peripheral, so no servo library is needed). Use `esp32:esp32:esp32s3` or `esp32:esp32:esp32c3` for those boards.
 
-To check the build, open a serial monitor at 115200 baud, end lines with a newline, and type `CUE hand`, `NOD`, `LOOK 40`, `REC 1`, `STATE`. Each command answers `OK`.
+To check the build, run `kairos-check --body diy --opt serial=/dev/ttyUSB0`: it shows each cue, waves the flag, nods, turns, lights the recording dot and waits for the button, and asks after each step whether you saw it ([adapters.md](adapters.md#checking-a-body-without-a-brain)). By hand, open a serial monitor at 115200 baud, end lines with a newline, and type `CUE hand`, `NOD`, `LOOK 40`, `REC 1`, `STATE`. Each command answers `OK`.
 
 ## Running
 

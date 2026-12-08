@@ -166,6 +166,18 @@ class DiyBody(Body):
                    "raises like a hand; you hear through a microphone next to it and talk through a speaker")
     mic_rate = 16000
     has_own_voice = True
+    looks = {
+        "listening": "the ring is off and the flag is down",
+        "thinking": "the ring is blue",
+        "hand": "the ring is amber and the flag is up",
+        "speaking": "the ring is teal",
+        "remind": "the ring blinks and the flag waves",
+        "nod": "the head tilts down and back (without a nod servo, the ring dims for a moment)",
+        "look": "a dot on the ring moves to that side (and the third servo turns, if fitted)",
+        "recording": "a red dot on the ring, then no dot",
+        "voice": "this computer's text-to-speech, from its speakers",
+        "controls": "press the body's button",
+    }
 
     def __init__(self, host: Optional[str] = None, tcp_port: int = TCP_PORT, serial: Optional[str] = None,
                  baud: int = BAUD, output_device: Optional[str] = None, timeout: float = 2.0):

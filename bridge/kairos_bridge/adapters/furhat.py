@@ -51,6 +51,17 @@ class FurhatBody(Body):
     mic_rate = 16000
     has_own_voice = True
     can_play_audio = True
+    looks = {
+        "listening": "its LED ring is off",
+        "thinking": "its LED ring is blue and it glances away",
+        "hand": "its LED ring is amber and it raises its brows",
+        "speaking": "its LED ring is teal",
+        "remind": "its LED ring goes dark for a moment, then amber again, and it raises its brows",
+        "nod": "it nods",
+        "look": ("it looks that way, and at rest at the closest person it sees (the wrong way round? "
+                 "add --opt mirror_gaze=1)"),
+        "voice": "its own voice, with its lips moving",
+    }
 
     def __init__(self, host: Optional[str] = None, port: int = PORT, voice: Optional[str] = None,
                  mirror_gaze: bool = False, audio_host: Optional[str] = None, audio_port: int = 0,

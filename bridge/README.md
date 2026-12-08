@@ -46,6 +46,7 @@ asyncio.run(Bridge(MyRobot(), "ws://127.0.0.1:8787/ws/audio").run())
 
 | | |
 |---|---|
+| `kairos-check` | Walks one body through every cue, its voice, a nod, a turn, the recording sign, its microphone and its own button, without a brain, and prints a short report: the first thing to run on a robot (`python -m kairos_bridge.check`, [docs/adapters.md](../docs/adapters.md#checking-a-body-without-a-brain)) |
 | `kairos-rehearse` | Plays a scripted discussion into the brain with this computer's voices and reports what Kairos did: a full check without a room (`python -m kairos_bridge.rehearse`) |
 | `--remote PORT` | A page for the facilitator's phone: call on Kairos, dismiss it, see what it is doing ([docs/remote.md](../docs/remote.md)) |
 | `--asr whisper`, `--track-voices`, `--tts` | Speech recognition, telling voices apart and text-to-speech on this computer; extras `[whisper]`, `[voices]`, `[piper]`, `[webrtcvad]` ([docs/local-speech.md](../docs/local-speech.md)) |

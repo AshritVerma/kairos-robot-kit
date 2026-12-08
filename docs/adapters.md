@@ -72,9 +72,71 @@ These work with any body and need nothing from it:
 - Condition settings for a study: `--label`, `--nod`, `--disclosure-policy`, `--timing-gate`, `--min-gap`, `--threshold`, `--language`, `--balance`, `--friction-moves` ([protocol.md](protocol.md#condition-settings)). In Python: `Bridge(body, url, settings={"label": "B", "acknowledge": True})`.
 - No robot at all: the browser body ([browser-body.md](browser-body.md)).
 
-## Testing a body without a brain
+## Checking a body without a brain
 
-`bridge/tests/test_bridge.py` runs the bridge against a stand-in brain and checks the messages and cues. Copy one of its tests, swap `FakeBody` for your body (or a stub of its SDK), and you can check your cue mapping on a laptop. Then run against a real brain with no API keys (`KAIROS_ALLOW_INJECT=1 npm start` in `brain/`) and type lines with `t`.
+`kairos-check` walks one body through everything the bridge will ask of it, a step at a time. It needs no brain, no API key and no discussion, so it is the first thing to run once a robot is on the network:
+
+```
+kairos-check --body furhat --host 192.168.1.20
+kairos-check --body nao --host nao.local --opt hand=left --report nao.txt
+kairos-check --body diy --opt serial=/dev/ttyUSB0 --only hand,nod,look
+```
+
+(`python -m kairos_bridge.check` is the same command, and it takes the bridge's `--body`, `--host` and `--opt`.) Before each step it says what to look for on that body, such as "its LED ring is amber and it raises its brows". After the step you answer `y`, `n`, `a` (do it again) or `u` (couldn't tell). The whole check takes a couple of minutes. The robot lights up, moves a little and makes sound, so give it room.
+
+| Step | What happens |
+|---|---|
+| `connect` | The connection opens, as it would for the bridge. |
+| `listening`, `thinking`, `hand`, `speaking` | Each cue is shown. |
+| `remind` | The reminder that the hand is still up. |
+| `say` | A line in the robot's own voice. The check times it: a `say()` that returns before the line could have been spoken would have the bridge open the microphone on the robot's own voice. |
+| `stop` | A long line is started and cut off, and the check measures how soon `say()` returns. |
+| `play` | Two soft notes through `play()`, the way Kairos's synthesized voice arrives (`--voice agent`). |
+| `nod`, `look` | The silent nod, then a turn to its left, to its right and back. |
+| `recording` | The recording sign comes on, then goes off. |
+| `mic` | Its microphone is listened to for three seconds: how much audio came, in what size pieces, and how loud. |
+| `controls` | The check waits for you to use the body's own control: the DIY body's button, a ROS 2 `call_on` message. |
+| `close` | The body goes back to rest. This also happens if you stop the check with Ctrl-C. |
+
+A step the body has no method for is reported as "not on this body", not as a failure. `--yes` asks nothing and reports what the body accepted, `--only` and `--skip` choose steps (`--skip say,stop,play` for a quiet check), `--pause` sets how long each cue is held, and `--report FILE` saves the report. The command exits with 1 if a step failed or wasn't seen.
+
+The report at the end looks like this one, from the DIY body's simulator:
+
+```
+=== kairos-check report ===
+kit:        kairos-bridge 0.1.0
+body:       diy (DiyBody), options: serial=<set>
+described:  yes
+computer:   Linux 6.8.0, Python 3.13.18
+date:       2026-12-08
+asked:      a person answered after each step
+
+ok                connect    0.0 s; it answers 'OK KAIROS 1'
+ok                hand
+ok                remind
+NOT SEEN          nod        they said: 'the ring dimmed but the head stayed still: no nod servo fitted yet'
+ok                look
+ok                recording
+ok                controls   the call-on arrived after 0.8 s
+ok                close
+
+8 steps: 7 ok, 1 NOT SEEN.
+  ok: it worked (a person saw or heard it, where there is something to see or hear)
+  NOT SEEN: the body took the command, and the person did not see or hear it happen
+```
+
+A report leaves out addresses, device names and anything else that names you or your network, so it can be passed on as it is. If you check one of the kit's bodies on its robot, that report is the note asked for under [Ready-made bodies](#ready-made-bodies).
+
+For a body of your own, give the class a `looks` dictionary and the check describes each step in your words (keys: `listening`, `thinking`, `hand`, `speaking`, `remind`, `nod`, `look`, `recording`, `voice`, and `controls` for what to press):
+
+```python
+class MyRobot(Body):
+    looks = {"hand": "its chest light is amber and its arm is up", "nod": "its head dips"}
+```
+
+From Python, `await Check(MyRobot()).run()` runs the same steps without asking (`from kairos_bridge.check import Check`), and `.report()` gives the text.
+
+To test your cue mapping in code, `bridge/tests/test_bridge.py` runs the bridge against a stand-in brain and checks the messages and cues. Copy one of its tests, swap `FakeBody` for your body (or a stub of its SDK), and you can check it on a laptop. Then run against a real brain with no API keys (`KAIROS_ALLOW_INJECT=1 npm start` in `brain/`) and type lines with `t`.
 
 ## ROS 2
 
@@ -115,7 +177,7 @@ Notes:
 - NAO and Pepper: the `qi` package talks to NAOqi 2.8 and later. Their autonomous life turns the head toward sounds on its own; with `--look-at doa`, add `--opt awareness=0`. The microphone (`robot_mic=1`) and Kairos's voice go through ALAudioDevice; the robot must be able to connect back to this computer for the microphone. The ROS 2 route works too: run the naoqi_driver2 package with `--body ros2` and a small node that publishes Kairos's `say` on the driver's speech topic, turns `look_at` degrees into a HeadYaw angle, and passes the driver's audio to `audio`.
 - DIY: see diy-body.md (parts, wiring, flashing, the line protocol, and a simulator to try it without hardware).
 
-Jibo has run Kairos in a short pilot. The other robot bodies have not been tested on hardware yet. Every body, Jibo included, is tested against a stand-in that checks the calls each cue, line, nod and turn makes: a stand-in for Jibo's MCP tools, speaker and microphone, a stub HTTP and WebSocket server for Misty and Furhat, fake `reachy_mini`, `qi` and `rclpy` modules, and the DIY simulator over TCP and a pseudo-terminal. If you run one of them on its robot, a note on what worked and what didn't is welcome.
+Jibo has run Kairos in a short pilot. The other robot bodies have not been tested on hardware yet. Every body, Jibo included, is tested against a stand-in that checks the calls each cue, line, nod and turn makes: a stand-in for Jibo's MCP tools, speaker and microphone, a stub HTTP and WebSocket server for Misty and Furhat, fake `reachy_mini`, `qi` and `rclpy` modules, and the DIY simulator over TCP and a pseudo-terminal. If you run one of them on its robot, a note on what worked and what didn't is welcome: `kairos-check` ([above](#checking-a-body-without-a-brain)) writes one in a couple of minutes.
 
 ## Turning, nodding and the recording light
 

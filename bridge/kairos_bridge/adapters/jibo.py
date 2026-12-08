@@ -153,6 +153,17 @@ class JiboBody(Body):
     mic_rate = MIC_RATE
     has_own_voice = True
     can_play_audio = True
+    looks = {
+        "listening": "his light ring is off and his screen is clear",
+        "thinking": "his light ring is blue and he makes a small thinking movement",
+        "hand": 'his light ring is amber, his screen says "I have a thought", and he makes a small movement',
+        "speaking": "his light ring is teal",
+        "remind": "his light ring blinks amber twice",
+        "nod": "he nods",
+        "look": "he turns his head that way (the wrong way round? add --opt mirror_gaze=1)",
+        "recording": 'his screen says "Transcript on (no audio)", then "Transcript off", a few seconds each',
+        "voice": "his own voice, from his speaker",
+    }
 
     def __init__(self, host: str | None = None, mirror_gaze: bool = False, mcp_port: int = MCP_PORT,
                  audio_port: int = AUDIO_PORT):
