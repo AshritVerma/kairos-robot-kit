@@ -33,12 +33,14 @@ export async function connect(address, { timeoutMs = 10_000 } = {}) {
 
   let socket;
   let opened;
+  // The same words whichever client is used: the client's own error can be as bare as a status code.
+  const refused = () => new Error(`could not connect to ${address}${tokenHint()}`);
   if (typeof globalThis.WebSocket === 'function') {
     socket = new globalThis.WebSocket(url);
     socket.binaryType = 'arraybuffer';
     opened = new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
-      socket.addEventListener('error', () => reject(new Error(`could not connect to ${address}${tokenHint()}`)), { once: true });
+      socket.addEventListener('error', () => reject(refused()), { once: true });
     });
     socket.addEventListener('message', (ev) => emit('message', parse(ev.data)));
     socket.addEventListener('close', (ev) => emit('close', { code: ev.code }));
@@ -49,7 +51,7 @@ export async function connect(address, { timeoutMs = 10_000 } = {}) {
     socket = new WS(url);
     opened = new Promise((resolve, reject) => {
       socket.once('open', resolve);
-      socket.once('error', reject);
+      socket.once('error', () => reject(refused()));
     });
     socket.on('message', (data, isBinary) => emit('message', isBinary ? { type: '_binary', bytes: data.length } : parse(data.toString('utf8'))));
     socket.on('close', (code) => emit('close', { code }));

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { brainHeaders, withToken } from '../lib/common.mjs';
+import { connect } from '../lib/ws.mjs';
 import { runAll } from '../run.mjs';
 import { startFakeBrain } from './fake-brain.mjs';
 
@@ -95,4 +96,47 @@ test('without it, the run says what the brain wants instead of only failing', as
   } finally {
     await brain.close();
   }
+});
+
+// Node 20 has no WebSocket of its own, so the runner uses the brain's `ws` package there.
+// Both clients are tried here on every Node version: with the built-in one out of the way,
+// and with it where there is one.
+for (const client of ['the ws package', 'the built-in WebSocket']) {
+  const builtIn = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+  const usable = client === 'the ws package' || typeof globalThis.WebSocket === 'function';
+  test(`through ${client}: a session opens, and a refusal says what to try`, { skip: !usable && 'this Node has no WebSocket of its own' }, async () => {
+    if (client === 'the ws package') Object.defineProperty(globalThis, 'WebSocket', { value: undefined, configurable: true, writable: true });
+    const brain = await startFakeBrain({ port: PORT, token: TOKEN });
+    try {
+      process.env.KAIROS_TOKEN = TOKEN;
+      const socket = await connect(brain.url);
+      const ready = new Promise((resolve) => socket.onMessage((m) => m.type === 'ready' && resolve(m)));
+      socket.send({ type: 'start', sample_rate: 16000, client: 'test' });
+      assert.equal((await ready).type, 'ready');
+      assert.equal(socket.open, true);
+      socket.close();
+
+      delete process.env.KAIROS_TOKEN;
+      await assert.rejects(connect(brain.url), (err) => {
+        assert.match(err.message, /^could not connect to ws:\/\/127\.0\.0\.1:\d+\/ws\/audio \(is it running\? if it was started with KAIROS_TOKEN, set the same KAIROS_TOKEN here\)$/);
+        return true;
+      });
+      process.env.KAIROS_TOKEN = 'not the brain\'s';
+      await assert.rejects(connect(brain.url), (err) => {
+        assert.match(err.message, /^could not connect to ws:\/\/127\.0\.0\.1:\d+\/ws\/audio \(is it running, and is KAIROS_TOKEN the brain's\?\)$/);
+        assert.ok(!err.message.includes('not the brain'), 'the token is not in the message');
+        return true;
+      });
+    } finally {
+      delete process.env.KAIROS_TOKEN;
+      if (builtIn) Object.defineProperty(globalThis, 'WebSocket', builtIn);
+      else delete globalThis.WebSocket;
+      await brain.close();
+    }
+  });
+}
+
+test('a brain that is not there is reported the same way', async () => {
+  delete process.env.KAIROS_TOKEN;
+  await assert.rejects(connect(`ws://127.0.0.1:${PORT}/ws/audio`, { timeoutMs: 3000 }), /^Error: could not connect to ws:\/\/127\.0\.0\.1:\d+\/ws\/audio \(is it running\?/);
 });
