@@ -60,7 +60,11 @@ export interface SpeakAttribution {
 
 /** Stream a TTS response into the sink. Honors `signal` so that a session
  *  close (or any caller-driven cancellation) aborts the upstream fetch and
- *  stops emitting frames. `repeat` marks a line said again on request. */
+ *  stops emitting frames. `repeat` marks a line said again on request.
+ *  Returns the number of characters the voice service took on for
+ *  synthesis: 0 when there is no key (the line went out as text only) or the
+ *  service refused the request. A line cut short after that still counts whole:
+ *  the service was sent all of it. */
 export async function speak(
   sink: SpeakSink,
   text: string,
@@ -68,10 +72,10 @@ export async function speak(
   signal?: AbortSignal,
   attribution?: SpeakAttribution,
   repeat = false,
-): Promise<void> {
+): Promise<number> {
   const trimmed = text.trim();
-  if (!trimmed) return;
-  if (signal?.aborted) return;
+  if (!trimmed) return 0;
+  if (signal?.aborted) return 0;
 
   // Always broadcast the spoken text — the transcript UI relies on this
   // even when ElevenLabs is unavailable. Attribution is included when
@@ -85,12 +89,13 @@ export async function speak(
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
     console.warn('[Speaking] ELEVENLABS_API_KEY missing — skipping TTS audio');
-    return;
+    return 0;
   }
 
   const effectiveVoice = (voiceId || ELEVENLABS_DEFAULT_VOICE).trim();
   sink.sendJson({ type: 'speech_start' });
 
+  let accepted = 0;
   try {
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(effectiveVoice)}/stream?output_format=mp3_44100_128`,
@@ -115,9 +120,10 @@ export async function speak(
       console.error('[Speaking] ElevenLabs error', response.status, detail);
       sink.sendJson({ type: 'error', message: `TTS failed (${response.status})` });
       sink.sendJson({ type: 'speech_end' });
-      return;
+      return 0; // refused: nothing was synthesized
     }
 
+    accepted = trimmed.length;
     const reader = response.body.getReader();
     while (true) {
       if (signal?.aborted) {
@@ -129,11 +135,13 @@ export async function speak(
       if (value && value.length) sink.sendBinary(value);
     }
     sink.sendJson({ type: 'speech_end' });
+    return accepted;
   } catch (err) {
-    if (signal?.aborted) return;
+    if (signal?.aborted) return accepted;
     console.error('[Speaking] error:', err);
     sink.sendJson({ type: 'error', message: `TTS exception: ${String(err)}` });
     sink.sendJson({ type: 'speech_end' });
+    return accepted;
   }
 }
 

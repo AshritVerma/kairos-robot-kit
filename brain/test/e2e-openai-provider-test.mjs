@@ -19,6 +19,8 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'kairos-e2e-provider-'));
 const fake = await startFakeModelServer({ port: fakePort });
 let brain = null;
 let run = null;
+/** How many chat requests the stand-in got, by model. */
+let chatsByModel = {};
 
 console.log('End to end: OpenAI-compatible models and client-side speech recognition');
 
@@ -114,12 +116,22 @@ try {
   check('utterance messages need "asr":"client"', /asr.*client/.test(refused.message) && !other.messages.some((m) => m.type === 'utterance'));
   await other.close();
 
+  // What the session has used so far, while it is still open.
+  const live = await fetch(`http://127.0.0.1:${brainPort}/api/session`).then((r) => r.json());
+  const liveUse = live.sessions.find((x) => x.recording_run === run)?.usage;
+  check('GET /api/session shows what the session has used so far',
+    liveUse?.models?.['fake-fast']?.calls >= 3 && liveUse.models['fake-speech']?.calls >= 2 && liveUse.voice_characters === 0, JSON.stringify(liveUse));
+
   s.send({ type: 'end_eval' });
   await s.waitFor((m) => m.type === 'eval_status' && m.on === false);
   await s.close();
+  const usedLine = /\[WS\] this session used fake-fast: \d+ calls, [\d,]+ tokens in, [\d,]+ out; fake-speech: \d+ calls?, /;
+  for (let i = 0; i < 40 && !usedLine.test(brain.log()); i += 1) await sleep(50);
+  check('when the session ends, the log says what it used', usedLine.test(brain.log()), brain.log().slice(-600));
 
   // What reached the stand-in server.
   const chats = fake.chats();
+  for (const r of chats) chatsByModel[r.body.model] = (chatsByModel[r.body.model] ?? 0) + 1;
   check('every model call went to the configured server with its key',
     chats.length >= 5 && chats.every((r) => r.headers.authorization === 'Bearer test-llm-key'), `${chats.length} calls`);
   check('with the role models from the environment', ['fake-fast', 'fake-speech'].every((m) => chats.some((r) => r.body.model === m)));
@@ -171,6 +183,31 @@ try {
   check('and the direct question', /\| Asked directly \(wake word\) \|/.test(md) && /\| Answered \(\d+ words\) \|/.test(md), md);
   check('and the summary', /\| Contributions \| 2 \(1 of its own, 1 answer to a direct question\) \|/.test(md) && /\| Hands raised \| 3 \|/.test(md)
     && /dismissed \| 1 \(33% of hands raised\) \|/.test(md) && /\| Speech recognition \| on the client \|/.test(md) && /\| Language models \| openai \|/.test(md), md);
+  // What it used: the stand-in reports 12 tokens in and 8 out for every reply.
+  const used = {};
+  for (const line of readFileSync(path.join(runDir, 'events.jsonl'), 'utf8').trim().split('\n')) {
+    const e = JSON.parse(line);
+    if (e.type !== '_usage') continue;
+    for (const [model, u] of Object.entries(e.msg.models)) {
+      used[model] ??= { calls: 0, input_tokens: 0, output_tokens: 0 };
+      for (const key of Object.keys(used[model])) used[model][key] += u[key];
+    }
+  }
+  const asked = (model) => chatsByModel[model] ?? 0;
+  check('the run keeps what each model used, and only the session\'s models',
+    JSON.stringify(Object.keys(used).sort()) === '["fake-fast","fake-speech"]'
+    && Object.values(used).every((u) => u.calls >= 2 && u.input_tokens === 12 * u.calls && u.output_tokens === 8 * u.calls), JSON.stringify(used));
+  check('never more calls than the server got (a reply that was dropped is not counted)',
+    used['fake-fast'].calls <= asked('fake-fast') && used['fake-speech'].calls <= asked('fake-speech'), `${JSON.stringify(used)} vs ${JSON.stringify(chatsByModel)}`);
+  const row = (model) => `| ${model} | ${used[model].calls} calls, ${(12 * used[model].calls).toLocaleString('en-US')} tokens in, ${(8 * used[model].calls).toLocaleString('en-US')} out |`;
+  check('the report says what it used', md.includes('## What it used') && md.includes(row('fake-fast')) && md.includes(row('fake-speech'))
+    && /\| All language models \| \d+ calls, /.test(md) && !md.includes('Speech recognition in the brain') && !md.includes('Estimated cost'), md);
+  const priced = spawnSync(process.execPath, ['dist-server/scripts/sessionReport.js', run, '--prices', 'fake-fast=1000000/2000000'], {
+    cwd: BRAIN_ROOT, env: { ...process.env, DATA_DIR: dataDir, KAIROS_EVAL_DIR: '' }, encoding: 'utf8',
+  });
+  // Per call: 12 tokens in at $1 each and 8 out at $2 each.
+  check('and, given prices, what that cost',
+    priced.stdout.includes(`| Estimated cost of the language models | $${(28 * used['fake-fast'].calls).toFixed(2)} at fake-fast 1000000/2000000 dollars per million tokens in/out; no price given for fake-speech |`), priced.stdout);
   const html = readFileSync(`${out}.html`, 'utf8');
   check('the HTML report too, with no names in either', html.includes('Lowered its hand after') && !/Maya|Leo|Noor/.test(md + html));
 } finally {

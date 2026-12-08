@@ -21,6 +21,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { RecordingPrivacy, privacySettings, type RunPrivacy } from './recordPrivacy.js';
+import { addUse, type ModelUse, type UsageByModel } from './usage.js';
 
 /** Read when used, since scripts load .env after their imports run. Empty counts as unset. */
 export function evalDir(): string {
@@ -218,6 +219,9 @@ export class SessionRecorder {
   private sampleRate = 0;
   private audio = { in: 0, out: 0 };
   private audioTimer: NodeJS.Timeout | null = null;
+  /** Model calls and tokens, and characters sent to the voice service, since the last `_usage` event. */
+  private used: UsageByModel = {};
+  private voiceCharacters = 0;
 
   get on(): boolean {
     return this.run !== null && !this.run.closed;
@@ -233,6 +237,8 @@ export class SessionRecorder {
     this.session = this.run.join(opts.client);
     this.sampleRate = opts.sampleRate;
     this.audio = { in: 0, out: 0 };
+    this.used = {};
+    this.voiceCharacters = 0;
     this.audioTimer = setInterval(() => this.flushAudio(), AUDIO_SUMMARY_MS);
     this.audioTimer.unref();
   }
@@ -280,6 +286,16 @@ export class SessionRecorder {
     if (this.on) this.audio[dir] += bytes;
   }
 
+  /** One model call's tokens (usage.ts). They are written with the audio counts, as `_usage` events. */
+  countUsage(model: string, use: ModelUse): void {
+    if (this.on) addUse(this.used, { [model]: use });
+  }
+
+  /** Characters of a line sent to the voice service. */
+  countVoice(characters: number): void {
+    if (this.on) this.voiceCharacters += characters;
+  }
+
   private flushAudio(): void {
     if (!this.on) return;
     if (this.audio.in) {
@@ -289,6 +305,14 @@ export class SessionRecorder {
       this.run!.append(this.session, 'out', '_audio_out', { type: '_audio_out', bytes: this.audio.out });
     }
     this.audio = { in: 0, out: 0 };
+    if (Object.keys(this.used).length || this.voiceCharacters) {
+      this.run!.append(this.session, 'internal', '_usage', {
+        models: this.used,
+        ...(this.voiceCharacters ? { voice_characters: this.voiceCharacters } : {}),
+      });
+    }
+    this.used = {};
+    this.voiceCharacters = 0;
   }
 }
 

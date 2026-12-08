@@ -75,3 +75,29 @@ A client that recognizes speech itself, on the laptop or the robot (a local Whis
 ```
 
 Such a session opens no speech-recognition stream whatever `KAIROS_ASR` says, and its lines take the same path as lines AssemblyAI would have finalized: the wake word, sense-making, drafting. The brain times each line by its own clock when it arrives and keeps the length the client measured, so the client's clock doesn't need to match. The client may still send audio frames; the brain counts them for recorded runs and otherwise ignores them. With local models and embeddings too, and the robot's own voice rather than ElevenLabs, nothing anyone says leaves the computers in the room.
+
+## What a session uses, and what that costs
+
+The brain counts every language-model call a session makes: how many, and the tokens in and out, by model. It keeps counts only, never what was sent or said.
+
+| Where | What it shows |
+|---|---|
+| The brain's log, when a session ends | One line, in this shape (these numbers are made up): `[WS] this session used my-fast-model: 212 calls, 331,480 tokens in, 9,120 out; my-speech-model: 9 calls, 30,412 tokens in, 1,077 out` |
+| `GET /api/session` | `usage` for each open session, so far: `models` (calls, `input_tokens` and `output_tokens` for each model) and `voice_characters` |
+| A recorded run | The same counts, which the after-class report adds up under "What it used" ([reports.md](reports.md)) and `npm run eval:compare` shows for two runs side by side |
+
+The kit ships no prices: they differ by provider and they change. Give the report yours, in dollars per million tokens in and out, and it estimates what the run's model calls cost:
+
+```
+npm run report -- 2026-11-02_150000 --prices "my-fast-model=0.40/2.00, my-speech-model=4.00/20.00"
+```
+
+`KAIROS_MODEL_PRICES` in `brain/.env` does the same without the flag. The numbers above are placeholders; look up your provider's. Name each model as the report lists it. A model with no price is named in the estimate and left out of its sum, and a model you run yourself can be given `0/0`.
+
+What the estimate covers, and what it leaves to you:
+
+- **Language models in a session** are counted in full: deciding on every line, the call-on classifier, drafts, the critic, direct answers. A call that was cancelled before its reply arrived (a draft the conversation overtook) isn't counted, though a provider may still charge for it. Tokens a provider served from its cache count as ordinary input, so where those are discounted the estimate runs high.
+- **Speech recognition in the brain** and the **synthesized voice** are listed in the units those services usually charge by: minutes of audio the brain sent to speech recognition, and characters it sent to the voice service (the short fillers are made once, when the brain starts, and aren't in the count). Multiply by your plan's rate. A session whose client recognizes speech, or whose robot uses its own voice, has nothing on these lines.
+- **Embeddings** (one small request per line, to find passages in the readings) and **building the reading index** (which happens before class, outside any session) aren't counted.
+
+The fast model accounts for most calls, since it runs on every finalized line; the speech model runs only when Kairos has something to say. If the estimate is higher than you'd like, a smaller fast model is the first thing to try: replay a recorded class with it (`npm run eval:replay -- <run> --env ANTHROPIC_CHECK_MODEL=<model>`, see [../brain/README.md](../brain/README.md)) and `npm run eval:compare` shows both runs' calls and tokens beside what Kairos did in each.

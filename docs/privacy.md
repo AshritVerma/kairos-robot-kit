@@ -6,7 +6,7 @@ Kairos listens to people, so be clear with the room about what happens to their 
 
 - **While a session runs**: the transcript, in memory only, for its decisions. No audio is saved.
 - **Its log** (the terminal, or `docker compose logs`): lines it heard and said can appear there. Don't keep logs longer than you need them.
-- **A recorded run** (only when a session starts with `"eval": true`, the bridge's `--record`): `data/eval-runs/<run>/events.jsonl` with the messages the session sent and received and Kairos's decisions, with their times, and `meta.json` with the settings. Audio is never stored, only how many bytes of it went by. Replays ([../brain/README.md](../brain/README.md)) and reports ([reports.md](reports.md)) are made from these.
+- **A recorded run** (only when a session starts with `"eval": true`, the bridge's `--record`): `data/eval-runs/<run>/events.jsonl` with the messages the session sent and received and Kairos's decisions, with their times, and `meta.json` with the settings. Audio is never stored, only how many bytes of it went by. Model use is kept as counts too: how many calls and tokens each model took. Replays ([../brain/README.md](../brain/README.md)) and reports ([reports.md](reports.md)) are made from these.
 
 ## Protecting people in recordings
 

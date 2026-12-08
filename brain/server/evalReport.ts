@@ -7,6 +7,7 @@
 
 import { readdirSync } from 'node:fs';
 import { evalDir, loadRun, RUN_ID_RE, type RunMeta } from './evalRecorder.js';
+import { addUse, totalUse, type UsageByModel } from './usage.js';
 
 /** About how fast a line is spoken, to turn words into seconds. */
 const WORDS_PER_SECOND = 2.5;
@@ -57,6 +58,8 @@ export interface RunSummary {
   /** Seconds from each call-on to the first sound after it (a filler, perhaps), and to its answer. */
   toFirstSound: number[];
   toAnswer: number[];
+  /** Language-model calls and tokens by model (usage.ts). Empty for runs recorded before they were counted. */
+  used: UsageByModel;
 }
 
 export function mmss(seconds: number): string {
@@ -88,6 +91,7 @@ export function summarizeRun(run: string): RunSummary {
     playback: false,
     toFirstSound: [],
     toAnswer: [],
+    used: {},
   };
   /** Kairos's lines by session and line_id, since each session numbers its own. */
   const sent = new Map<string, Sent>();
@@ -95,6 +99,10 @@ export function summarizeRun(run: string): RunSummary {
   let unsent: Line | null = null;
   for (const e of events) {
     const m = e.msg;
+    if (e.type === '_usage') {
+      addUse(s.used, m.models);
+      continue;
+    }
     if (e.dir === 'out') {
       if (e.type === 'utterance') s.heard += 1;
       else if (e.type === 'hand_raised_dropped') s.dropped += 1;
@@ -267,6 +275,14 @@ export function compareRuns(runA: string, runB: string): string {
     ['  most words', wa.most, wb.most],
     ['Fillers', a.fillers, b.fillers],
   );
+  const [ua, ub] = [totalUse(a.used), totalUse(b.used)];
+  if (ua.calls || ub.calls) {
+    rows.push(
+      ['Language-model calls', ua.calls, ub.calls],
+      ['  tokens in', ua.input_tokens.toLocaleString('en-US'), ub.input_tokens.toLocaleString('en-US')],
+      ['  tokens out', ua.output_tokens.toLocaleString('en-US'), ub.output_tokens.toLocaleString('en-US')],
+    );
+  }
   if (a.playback || b.playback) {
     const pa = playbackColumn(a);
     const pb = playbackColumn(b);

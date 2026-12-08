@@ -28,6 +28,7 @@ const tests = [
   ['reading authors as key terms', 'keyterms-test.mjs'],
   ['a name of its own', 'agent-name-test.mjs'],
   ['evaluation runs', 'eval-recorder-test.mjs'],
+  ['what a session used: tokens by model, prices', 'usage-test.mjs'],
 ];
 
 let failed = 0;

@@ -9,6 +9,9 @@
 import { loadRun, type RunEvent, type RunMeta } from './evalRecorder.js';
 import { mmss, summarizeRun, type RunSummary } from './evalReport.js';
 import { DEFAULT_NAME, resolveName } from './agentName.js';
+import {
+  addUse, describeModelUse, dollars, estimateCost, totalUse, type Prices, type UsageByModel,
+} from './usage.js';
 
 /** Contributions closer together than this are counted in the summary. */
 export const DEFAULT_GAP_S = 90;
@@ -62,6 +65,11 @@ export interface SessionReport {
   gates: Map<string, number>;
   timeline: TimelineItem[];
   gapSeconds: number;
+  /** What the run used (usage.ts): language-model calls and tokens by model, characters sent to the voice
+   *  service, and seconds of audio the brain's own speech recognition was sent. */
+  used: { models: UsageByModel; voiceCharacters: number; asrSeconds: number };
+  /** Prices to estimate the language models' cost with, if any were given. */
+  prices: Prices;
   summary: {
     contributions: number;
     byKind: Map<string, number>;
@@ -111,7 +119,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** Build the report for a run id (or a run folder). */
-export function buildSessionReport(run: string, gapSeconds = DEFAULT_GAP_S): SessionReport {
+export function buildSessionReport(run: string, gapSeconds = DEFAULT_GAP_S, prices: Prices = {}): SessionReport {
   const { meta, events: raw } = loadRun(run);
   const counts = summarizeRun(run);
   const events = [...raw].sort((a, b) => a.t - b.t);
@@ -127,6 +135,9 @@ export function buildSessionReport(run: string, gapSeconds = DEFAULT_GAP_S): Ses
   /** The last condition message per session, for the body and voice its acknowledgment leaves out. */
   const lastCondition = new Map<string, Record<string, unknown>>();
   const asr: string[] = [];
+  /** Who recognized speech in each session, for counting the audio the brain's recognition was sent. */
+  const asrOf = new Map<string, string>();
+  const used: SessionReport['used'] = { models: {}, voiceCharacters: 0, asrSeconds: 0 };
   const gates = new Map<string, number>();
   let acknowledgments = 0;
   /** The hand that is up, per session. */
@@ -160,8 +171,16 @@ export function buildSessionReport(run: string, gapSeconds = DEFAULT_GAP_S): Ses
   for (const e of events) {
     const m = e.msg ?? {};
     const at = rel(e.t);
-    if (e.dir === 'in' && e.type === 'start') {
+    if (e.type === '_usage') {
+      addUse(used.models, m.models);
+      if (typeof m.voice_characters === 'number' && m.voice_characters > 0) used.voiceCharacters += m.voice_characters;
+    } else if (e.type === '_audio_in') {
+      const bytes = Number(m.bytes);
+      const rate = Number(m.rate);
+      if (asrOf.get(e.session) === 'server' && bytes > 0 && rate > 0) used.asrSeconds += bytes / (2 * rate);
+    } else if (e.dir === 'in' && e.type === 'start') {
       asr.push(m.asr === 'client' ? 'client' : 'server');
+      asrOf.set(e.session, m.asr === 'client' ? 'client' : 'server');
     } else if (e.dir === 'in' && e.type === 'condition') {
       lastCondition.set(e.session, m);
       if (!hasAcks) conditions.push(Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'type')));
@@ -295,6 +314,8 @@ export function buildSessionReport(run: string, gapSeconds = DEFAULT_GAP_S): Ses
     gates,
     timeline,
     gapSeconds,
+    used,
+    prices,
     summary: {
       contributions: contributions.length,
       byKind,
@@ -405,7 +426,26 @@ function sections(r: SessionReport) {
     ['Decisions to stay quiet or raise', `${r.counts.decisions} (${r.counts.gated} raises turned down by the threshold)`],
   ];
   if (s.stillUp) summary.splice(6, 0, ['  still up when the recording ended', String(s.stillUp)]);
-  return { intro, settings, summary, name };
+  return { intro, settings, summary, name, used: usedRows(r) };
+}
+
+/** What the run used, as rows: each model's calls and tokens, the paid speech services, and a cost at given prices. */
+function usedRows(r: SessionReport): [string, string][] {
+  const rows: [string, string][] = [];
+  const models = Object.entries(r.used.models).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [model, use] of models) rows.push([model, describeModelUse(use)]);
+  if (models.length > 1) rows.push(['All language models', describeModelUse(totalUse(r.used.models))]);
+  if (r.used.asrSeconds > 0) rows.push(['Speech recognition in the brain', `${(r.used.asrSeconds / 60).toFixed(1)} min of audio`]);
+  if (r.used.voiceCharacters > 0) rows.push(['Synthesized voice', `${r.used.voiceCharacters.toLocaleString('en-US')} characters`]);
+  const estimate = models.length ? estimateCost(r.used.models, r.prices) : null;
+  if (estimate) {
+    const at = estimate.priced
+      .map((model) => `${model} ${r.prices[model].input}/${r.prices[model].output}`)
+      .join(', ');
+    const missing = estimate.unpriced.length ? `; no price given for ${estimate.unpriced.join(', ')}` : '';
+    rows.push(['Estimated cost of the language models', `${dollars(estimate.dollars)} at ${at} dollars per million tokens in/out${missing}`]);
+  }
+  return rows;
 }
 
 function mdCell(text: string): string {
@@ -414,12 +454,16 @@ function mdCell(text: string): string {
 
 /** The report as Markdown. */
 export function renderMarkdown(r: SessionReport): string {
-  const { intro, settings, summary, name } = sections(r);
+  const { intro, settings, summary, name, used } = sections(r);
   const sessions = new Set(r.timeline.map((x) => x.session)).size > 1;
   const out = [`# After-class report: run ${r.meta.run}`, '', intro, '', '## Settings', '', '| Setting | Value |', '|---|---|'];
   for (const [k, v] of settings) out.push(`| ${mdCell(k)} | ${mdCell(v)} |`);
   out.push('', '## Summary', '', '| | |', '|---|---|');
   for (const [k, v] of summary) out.push(`| ${mdCell(k.replace(/^ {2}/, '&nbsp;&nbsp;'))} | ${mdCell(v)} |`);
+  if (used.length) {
+    out.push('', '## What it used', '', '| | |', '|---|---|');
+    for (const [k, v] of used) out.push(`| ${mdCell(k)} | ${mdCell(v)} |`);
+  }
   out.push('', '## Timeline', '');
   if (!r.timeline.length) out.push(`${name} did nothing worth listing in this run.`);
   else {
@@ -437,7 +481,7 @@ function esc(text: string): string {
 
 /** The report as one self-contained HTML page. */
 export function renderHtml(r: SessionReport): string {
-  const { intro, settings, summary, name } = sections(r);
+  const { intro, settings, summary, name, used } = sections(r);
   const sessions = new Set(r.timeline.map((x) => x.session)).size > 1;
   const rows = (pairs: [string, string][]) =>
     pairs.map(([k, v]) => `<tr><th${k.startsWith('  ') ? ' class="sub"' : ''}>${esc(k.trim())}</th><td>${esc(v)}</td></tr>`).join('\n');
@@ -474,7 +518,11 @@ ${rows(settings)}
 <h2>Summary</h2>
 <table class="pairs">
 ${rows(summary)}
-</table>
+</table>${used.length ? `
+<h2>What it used</h2>
+<table class="pairs">
+${rows(used)}
+</table>` : ''}
 <h2>Timeline</h2>
 ${timeline}
 </body>

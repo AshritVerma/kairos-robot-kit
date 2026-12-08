@@ -60,6 +60,7 @@ import { classifyCallOn, answerDirectQuestion } from './classifier.js';
 import { speak as ttsSpeak, playFiller, generateFillerAudio, type SpeakSink, type SpeakAttribution } from './speaking.js';
 import { runCritic, isCriticEnabled, looksComplete } from './critic.js';
 import { createLlmClient, describeServices } from './llm.js';
+import { UsageMeter, describeUse, meteredClient, type UsageByModel } from './usage.js';
 import { courseReadingNames } from './rag.js';
 import { FAST_MODEL, SPEECH_MODEL } from './models.js';
 import { MAX_WORDS, type AboutSession } from './prompts.js';
@@ -134,6 +135,8 @@ export interface SessionDescription {
   /** Silent nods sent, and moves each code rule held back. */
   acknowledged: number;
   gated: Record<GateRule, number>;
+  /** Language-model calls and tokens so far, by model, and characters sent to the voice service (usage.ts). */
+  usage: { models: UsageByModel; voice_characters: number };
 }
 
 export class WsSession {
@@ -146,6 +149,12 @@ export class WsSession {
   private asr: 'server' | 'client' = 'server';
   /** Records the session when the client turns evaluation on. */
   private readonly eval = new SessionRecorder();
+  /** What this session has used: model calls and tokens, and characters sent to the voice service. */
+  private readonly usage = new UsageMeter();
+  /** The model client for this session's calls, which counts what each reply used (usage.ts). */
+  private readonly llm = meteredClient(anthropicSingleton, (model, used) => {
+    this.eval.countUsage(model, this.usage.add(model, used));
+  });
   /** What the client last said Kairos speaks through, and the condition settings then in force, for a
    *  recording started later. */
   private condition: { body: string | null; jibo: string | null; voice: string | null; settings?: ConditionSettings } | null = null;
@@ -201,11 +210,11 @@ export class WsSession {
     this.state.promptVersion = opts.promptVersion ?? 'v2';
     this.sensemaking = new SenseMakingService(
       this.state,
-      anthropicSingleton,
+      this.llm,
       readingsTextForLoops,
       this.sessionAbort.signal,
     );
-    this.drafting = new DraftingService(this.state, anthropicSingleton, readingsTextForLoops, draftingModel);
+    this.drafting = new DraftingService(this.state, this.llm, readingsTextForLoops, draftingModel);
   }
 
   /** Send a JSON control frame. */
@@ -325,6 +334,10 @@ export class WsSession {
     this.cancelDrafting();
     this.cancelHandRaisedTimers();
     this.eval.stop();
+    if (!this.usage.empty) {
+      const voice = this.usage.voiceCharacters ? `; synthesized voice: ${this.usage.voiceCharacters.toLocaleString('en-US')} characters` : '';
+      console.log(`[WS] this session used ${describeUse(this.usage.snapshot()) || 'no language model'}${voice}`);
+    }
     if (this.ingestion) {
       await this.ingestion.stop();
       this.ingestion = null;
@@ -879,7 +892,15 @@ export class WsSession {
       balance: this.state.balance.snapshot(),
       acknowledged: this.acknowledged,
       gated: { ...this.gated },
+      usage: { models: this.usage.snapshot(), voice_characters: this.usage.voiceCharacters },
     };
+  }
+
+  /** Characters of a line that went to the voice service. */
+  private countVoice(characters: number): void {
+    if (!characters) return;
+    this.usage.voiceCharacters += characters;
+    this.eval.countVoice(characters);
   }
 
   private cancelDrafting(): void {
@@ -925,7 +946,7 @@ export class WsSession {
     let mode: 'provocation' | 'direct_question' = 'provocation';
     const classifyStarted = Date.now();
     try {
-      mode = await classifyCallOn(anthropicSingleton, tail || recentTranscript, signal);
+      mode = await classifyCallOn(this.llm, tail || recentTranscript, signal);
     } catch (err) {
       console.warn('[WS] classifier error, defaulting to provocation:', err);
     }
@@ -941,7 +962,7 @@ export class WsSession {
     if (mode === 'direct_question') {
       const questionText = tail || recentTranscript || '(no recent transcript)';
       const request = this.state.linesSinceKairos(30, 2);
-      const answer = await answerDirectQuestion(anthropicSingleton, {
+      const answer = await answerDirectQuestion(this.llm, {
         questionText,
         request,
         recentTranscript,
@@ -960,7 +981,7 @@ export class WsSession {
         : undefined;
       // Direct-question regen path: re-ask with the critic feedback inlined.
       await this.criticAndSpeak(answer, async (feedback) => {
-        const revised = await answerDirectQuestion(anthropicSingleton, {
+        const revised = await answerDirectQuestion(this.llm, {
           questionText: `${questionText}\n\n[Self-editor note: rephrase. Previous answer rejected because: ${feedback}]`,
           request,
           recentTranscript,
@@ -1082,7 +1103,7 @@ export class WsSession {
       return;
     }
     const criticStarted = Date.now();
-    const verdict = await runCritic(anthropicSingleton, {
+    const verdict = await runCritic(this.llm, {
       proposedContribution: text,
       kind,
       recentTranscript: this.state.recentTranscript(60),
@@ -1166,7 +1187,7 @@ export class WsSession {
       quotes: attribution?.quotes?.length ?? 0,
     });
     this.runDriftAudit();
-    await ttsSpeak(this.speakSink(), trimmed, this.state.voiceId, signal, attribution);
+    this.countVoice(await ttsSpeak(this.speakSink(), trimmed, this.state.voiceId, signal, attribution));
   }
 
   /**
@@ -1192,7 +1213,7 @@ export class WsSession {
     this.eval.event('_eval.line', { kind: 'repeat', text, words: wordCount(text), triggers: [], quotes: 0 });
     const before = this.state.state;
     this.setState('speaking');
-    await ttsSpeak(this.speakSink(), text, this.state.voiceId, this.sessionAbort.signal, last?.attribution, true);
+    this.countVoice(await ttsSpeak(this.speakSink(), text, this.state.voiceId, this.sessionAbort.signal, last?.attribution, true));
     if (this.state.state === 'speaking') this.setState(before === 'speaking' || before === 'idle' ? 'listening' : before);
   }
 

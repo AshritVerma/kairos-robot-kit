@@ -171,7 +171,7 @@ npm run report -- 2026-12-08_025204 --html class.html  # what Kairos did, hand b
 npm run eval:replay -- 2026-12-08_025204 --env KAIROS_RAISE_THRESHOLD=0.75
 ```
 
-A report shows the settings, a summary (contributions, hands raised and what came of them, how long people waited to call on it, nods, rules that held its hand down) and a timeline ([docs/reports.md](docs/reports.md)). A replay types the session back into a fresh brain at the pace it was said, so you can see what a change to the prompts or the settings would have done in your own room. What a recording keeps, and how to keep less, is in [docs/privacy.md](docs/privacy.md).
+A report shows the settings, a summary (contributions, hands raised and what came of them, how long people waited to call on it, nods, rules that held its hand down), what the session used (model calls and tokens, and a cost estimate at prices you give it) and a timeline ([docs/reports.md](docs/reports.md)). A replay types the session back into a fresh brain at the pace it was said, so you can see what a change to the prompts or the settings would have done in your own room. What a recording keeps, and how to keep less, is in [docs/privacy.md](docs/privacy.md).
 
 ### 8. Test a change before it meets a room
 
