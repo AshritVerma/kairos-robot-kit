@@ -6,9 +6,10 @@
  * Usage:
  *   npm run seed:class-transcripts
  *
- * Requires OPENAI_API_KEY (for embeddings) and ANTHROPIC_API_KEY (for distillations)
- * in your local .env. If ANTHROPIC_API_KEY is missing, seeds are built with
- * full-text chunks only (no distillation chunk per transcript).
+ * Requires embeddings (OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL for a server of your
+ * own) and, for distillations, a language model (ANTHROPIC_API_KEY or another
+ * provider, see docs/models.md) in your local .env. Without a language model, seeds
+ * are built with full-text chunks only (no distillation chunk per transcript).
  *
  * Pass --force to rebuild every transcript even if it's already in the seed.
  */
@@ -17,14 +18,15 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { CLASS_TRANSCRIPTS_SEED_PATH, loadSeedStore, store } from '../rag.js';
 import { ensureClassTranscriptsIngested } from '../classTranscripts.js';
+import { embeddingsConfigured } from '../embeddings.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 async function main(): Promise<void> {
   const forceRebuild = process.argv.includes('--force');
 
-  if (!process.env.OPENAI_API_KEY) {
-    console.error('[seed] OPENAI_API_KEY is required to embed Class Transcripts.');
+  if (!embeddingsConfigured()) {
+    console.error('[seed] Embeddings are required to index Class Transcripts: set OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL and KAIROS_EMBED_MODEL.');
     process.exit(1);
   }
 

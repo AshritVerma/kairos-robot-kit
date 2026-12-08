@@ -14,7 +14,9 @@
  *                        plus the per-session settings in docs/conditions.md) |
  *                        {"type":"playback","state":"start"|"end"|"stopped","line_id","voice","client_t"}
  *                        (when the client played one of Kairos's lines, for recorded runs) |
- *                        {"type":"set_eval","on"} | {"type":"end_eval"}
+ *                        {"type":"set_eval","on"} | {"type":"end_eval"} |
+ *                        {"type":"utterance","text","speaker","start_ms","end_ms"} (a line recognized by
+ *                        the client, accepted when `start` said "asr":"client")
  *
  * Server → client:
  *   - {"type":"ready"}                              right after handshake
@@ -44,8 +46,8 @@ import type { RawData } from 'ws';
 import { WebSocketServer, WebSocket } from 'ws';
 import Anthropic from '@anthropic-ai/sdk';
 import { SessionState, type KairosState, type Utterance, type Thread, type Draft } from './state.js';
-import { IngestionService } from './ingestion.js';
-import { SenseMakingService, buildNumberedTranscript, buildTriggerRef } from './sensemaking.js';
+import { IngestionService, serverAsrEnabled } from './ingestion.js';
+import { SenseMakingService, resolveBaseRaiseThreshold, buildNumberedTranscript, buildTriggerRef } from './sensemaking.js';
 import { DraftingService } from './drafting.js';
 import { WakeState } from './wakeWord.js';
 // Per-session condition settings and the code rules they turn on (docs/conditions.md).
@@ -57,6 +59,7 @@ import type { SenseMakingResult } from './state.js';
 import { classifyCallOn, answerDirectQuestion } from './classifier.js';
 import { speak as ttsSpeak, playFiller, generateFillerAudio, type SpeakSink, type SpeakAttribution } from './speaking.js';
 import { runCritic, isCriticEnabled } from './critic.js';
+import { createLlmClient, describeServices } from './llm.js';
 import { courseReadingNames } from './rag.js';
 import { FAST_MODEL, SPEECH_MODEL } from './models.js';
 import { MAX_WORDS, type AboutSession } from './prompts.js';
@@ -72,9 +75,8 @@ interface WsSessionOptions {
   promptVersion?: 'v1' | 'v2';
 }
 
-const anthropicSingleton: Anthropic | null = process.env.ANTHROPIC_API_KEY
-  ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  : null;
+/** Anthropic's client, or one with the same shape for another provider (llm.ts). */
+const anthropicSingleton: Anthropic | null = createLlmClient();
 
 const draftingModel = SPEECH_MODEL;
 
@@ -136,6 +138,8 @@ export class WsSession {
   private sampleRate = 16000;
   /** Who connected, from `start`: "browser", "bridge" or "replay". */
   private client = 'unknown';
+  /** Who turns speech into text, from `start`: the brain ("server"), or the client, which sends `utterance` messages. */
+  private asr: 'server' | 'client' = 'server';
   /** Records the session when the client turns evaluation on. */
   private readonly eval = new SessionRecorder();
   /** What the client last said Kairos speaks through, and the condition settings then in force, for a
@@ -343,6 +347,7 @@ export class WsSession {
           this.sampleRate = msg.sample_rate;
         }
         this.client = shortString(msg.client, 20) ?? 'unknown';
+        this.asr = msg.asr === 'client' ? 'client' : 'server';
         if (msg.eval === true) this.startEval(msg.eval_run, msg.replay_of);
         this.eval.record('in', msg);
         this.startIngestion().catch((err) => {
@@ -430,6 +435,9 @@ export class WsSession {
         console.log(`[WS] set_speaker → "${this.state.currentSpeakerLabel}"`);
         break;
       }
+      case 'utterance':
+        this.handleClientUtterance(msg);
+        break;
       case '_inject_utterance':
         // Test affordance: synthesize an utterance as if AAI had finalized it.
         // Gated so production deployments can't be poisoned by random clients.
@@ -493,7 +501,13 @@ export class WsSession {
   /** What Kairos may say about itself: its body and voice, and whether it's being recorded. */
   private aboutSession(): AboutSession {
     const settings = this.state.settings;
-    return { ...this.state.condition, recording: this.eval.on, language: settings.language, frictionMoves: settings.friction_moves };
+    return {
+      ...this.state.condition,
+      recording: this.eval.on,
+      language: settings.language,
+      frictionMoves: settings.friction_moves,
+      services: describeServices(this.asr, [FAST_MODEL, SPEECH_MODEL]),
+    };
   }
 
   handleBinaryFrame(buf: Buffer): void {
@@ -506,8 +520,44 @@ export class WsSession {
     this.onPcmFrame(buf);
   }
 
+  /**
+   * A finalized line from the client's own speech recognition (`"asr":"client"` in
+   * `start`). It takes the same path as a line AssemblyAI finalized. Its timing is
+   * the brain's clock when it arrives, keeping the length the client measured,
+   * since the transcript windows count back from now.
+   */
+  private handleClientUtterance(msg: Record<string, unknown>): void {
+    if (!this.startReceived || this.asr !== 'client') {
+      this.sendJson({ type: 'error', message: 'utterance messages need a session started with "asr":"client"' });
+      return;
+    }
+    const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 2000) : '';
+    if (!text) return;
+    const speaker = shortString(msg.speaker) ?? this.state.currentSpeakerLabel;
+    const measured = Number(msg.end_ms) - Number(msg.start_ms);
+    const length = Number.isFinite(measured) && measured >= 0 && measured <= 120_000 ? measured : 2000;
+    const endMs = Date.now() - this.state.startedAt;
+    const utt: Utterance = {
+      id: this.state.nextUtteranceId(),
+      speaker,
+      text,
+      startMs: Math.max(0, endMs - length),
+      endMs,
+    };
+    this.broadcastUtterance(utt);
+    this.handleNewUtterance(utt).catch((err) => console.error('[WS] handleNewUtterance from the client threw:', err));
+  }
+
   private async startIngestion(): Promise<void> {
     if (this.ingestion) return;
+    if (this.asr === 'client') {
+      console.log('[WS] the client recognizes speech itself; expecting utterance messages');
+      return;
+    }
+    if (!serverAsrEnabled()) {
+      console.log('[WS] KAIROS_ASR=none: no speech recognition here; this session hears only typed lines');
+      return;
+    }
     const apiKey = process.env.ASSEMBLYAI_API_KEY?.trim() || null;
     this.ingestion = new IngestionService(
       apiKey,

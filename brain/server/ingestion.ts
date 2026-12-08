@@ -47,6 +47,20 @@ export function transcriptionKeyterms(readingNames: string[] = courseReadingName
     .slice(0, MAX_KEYTERMS);
 }
 
+/**
+ * KAIROS_ASR: "assemblyai" (the default) streams each session's audio to AssemblyAI;
+ * "none" never does, for setups where the client recognizes speech itself (it starts
+ * its session with "asr":"client" and sends `utterance` messages) or lines are typed.
+ */
+export function serverAsrEnabled(): boolean {
+  const mode = (process.env.KAIROS_ASR ?? '').trim().toLowerCase();
+  if (mode === 'none') return false;
+  if (mode && mode !== 'assemblyai') {
+    console.warn(`[Ingestion] KAIROS_ASR=${mode} isn't "assemblyai" or "none"; using assemblyai.`);
+  }
+  return true;
+}
+
 export interface IngestionOptions {
   /** Mint the session-scoped utterance id at finalize time. Comes from
    *  SessionState so ids are monotonic across the session. */

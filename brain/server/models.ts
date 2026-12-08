@@ -1,10 +1,13 @@
 /**
- * Claude model choices, in one place. Each can be overridden from the environment.
+ * Model choices, in one place. Each can be overridden from the environment.
  *
  * - FAST_MODEL: quick judgments on every turn (sense-making, call-on classifier, critic).
  * - SPEECH_MODEL: everything Kairos says aloud (drafted contributions and direct answers).
  * - GENERAL_MODEL: offline work (distilling readings and transcripts, extracting
  *   past-class moments) and the legacy paper endpoint.
+ *
+ * KAIROS_LLM_MODEL names one model for every role whose own variable isn't set,
+ * which is the usual setup with another provider (llm.ts).
  */
 
 import path from 'node:path';
@@ -14,10 +17,14 @@ import type Anthropic from '@anthropic-ai/sdk';
 // Read .env here too: ES modules evaluate imports before index.ts runs its own dotenv.config().
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-export const FAST_MODEL = process.env.ANTHROPIC_CHECK_MODEL ?? 'claude-haiku-5-5';
-export const SPEECH_MODEL = process.env.KAIROS_DRAFTING_MODEL ?? 'claude-opus-5-5';
-export const GENERAL_MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-5-5';
-export const DISTILL_MODEL = process.env.ANTHROPIC_DISTILL_MODEL ?? GENERAL_MODEL;
+/** A setting from the environment; empty counts as unset. */
+const env = (name: string): string | undefined => process.env[name]?.trim() || undefined;
+const ONE_MODEL = env('KAIROS_LLM_MODEL');
+
+export const FAST_MODEL = env('ANTHROPIC_CHECK_MODEL') ?? ONE_MODEL ?? 'claude-haiku-5-5';
+export const SPEECH_MODEL = env('KAIROS_DRAFTING_MODEL') ?? ONE_MODEL ?? 'claude-opus-5-5';
+export const GENERAL_MODEL = env('ANTHROPIC_MODEL') ?? ONE_MODEL ?? 'claude-sonnet-5-5';
+export const DISTILL_MODEL = env('ANTHROPIC_DISTILL_MODEL') ?? GENERAL_MODEL;
 
 type ReplyOptions = Pick<Anthropic.MessageCreateParamsNonStreaming, 'max_tokens' | 'thinking' | 'output_config'>;
 

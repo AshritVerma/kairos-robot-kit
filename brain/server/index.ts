@@ -14,6 +14,8 @@ import { loadMomentsFromSeed, momentIndexStats } from './momentIndex.js';
 import { attachWsAudio, liveSessionOverview } from './wsAudio.js';
 import { generateFillerAudio } from './speaking.js';
 import { FAST_MODEL, GENERAL_MODEL, SPEECH_MODEL, replyOptions } from './models.js';
+import { createLlmClient, describeLlm, llmWarnings } from './llm.js';
+import { describeEmbeddings } from './embeddings.js';
 import {
   buildContributionCheckSystem,
   buildContributionStreamSystem,
@@ -41,9 +43,8 @@ const elevenLabsModelId = process.env.ELEVENLABS_MODEL_ID ?? 'eleven_turbo_v2_5'
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-const anthropicClient = process.env.ANTHROPIC_API_KEY
-  ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  : null;
+// Anthropic's client, or one with the same shape for another provider (llm.ts).
+const anthropicClient = createLlmClient();
 
 function getTextContent(content: Anthropic.MessageParam['content'] | Anthropic.Message['content']): string {
   if (typeof content === 'string') {
@@ -76,7 +77,7 @@ function extractJsonObject(text: string): Record<string, unknown> | null {
 
 function requireAnthropic(res: Response): Anthropic | null {
   if (!anthropicClient) {
-    res.status(500).json({ error: 'ANTHROPIC_API_KEY is missing in .env' });
+    res.status(500).json({ error: 'No language model configured: set ANTHROPIC_API_KEY in .env, or see docs/models.md' });
     return null;
   }
   return anthropicClient;
@@ -600,7 +601,7 @@ app.post('/api/rag/ingest', async (req: Request, res: Response) => {
   }
 
   if (!isRagAvailable()) {
-    res.status(501).json({ error: 'RAG is not available — OPENAI_API_KEY is not set' });
+    res.status(501).json({ error: 'RAG is not available — no embeddings configured (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL)' });
     return;
   }
 
@@ -743,7 +744,7 @@ app.post('/api/readings/upload', upload.single('file'), async (req: Request, res
     return;
   }
   if (!isRagAvailable()) {
-    res.status(501).json({ error: 'RAG is not available — OPENAI_API_KEY is not set' });
+    res.status(501).json({ error: 'RAG is not available — no embeddings configured (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL)' });
     return;
   }
   const name = file.originalname.replace(/\.pdf$/i, '').trim();
@@ -1106,10 +1107,17 @@ access(publicDir)
 const httpServer = createServer(app);
 attachWsAudio(httpServer);
 
+// Stop on Ctrl+C or `docker compose stop` through process.exit, so recorded runs
+// still open are closed and redacted once more (evalRecorder.ts). Without a handler,
+// Node in a container (process 1) would ignore the signal until it is killed.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(0));
+
 // KAIROS_HOST=127.0.0.1 keeps a local Kairos off the network; hosted deploys need the default.
 const host = process.env.KAIROS_HOST?.trim() || '0.0.0.0';
 httpServer.listen(port, host, async () => {
   console.log(`Kairos server listening on port ${port}${host === '0.0.0.0' ? '' : ` (${host} only)`}`);
+  console.log(`[Models] ${describeLlm()} (fast ${FAST_MODEL}, speech ${SPEECH_MODEL}, general ${GENERAL_MODEL}); ${describeEmbeddings()}`);
+  for (const warning of llmWarnings([FAST_MODEL, SPEECH_MODEL, GENERAL_MODEL])) console.warn(warning);
   // Restore the RAG index from last session
   await loadStoreFromDisk();
   // Merge committed seeds (prebuilt embeddings) into the store

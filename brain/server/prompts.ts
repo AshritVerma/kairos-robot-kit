@@ -813,6 +813,8 @@ export interface AboutSession extends SpeechOptions {
   bodyDescription?: string | null;
   /** The session is being recorded for evaluation (server/evalRecorder.ts). */
   recording: boolean;
+  /** Where its models, speech recognition and reading search run, when not the defaults below (llm.ts). */
+  services?: { models: string; speech: string; sentTo: string };
 }
 
 const BODY_LINES: Record<string, string> = {
@@ -835,10 +837,10 @@ export function aboutKairos(s: AboutSession): string {
     ? "This session is being recorded for research: the transcript of what everyone says and your decisions are saved on the computer running Kairos. No audio is saved. So if someone asks whether you're recording, the answer is yes."
     : "This session isn't being recorded. Kairos keeps the transcript only while the session runs, though its logs on this computer can include some of what was said. No audio is saved.";
   return `ABOUT YOU (for questions about yourself):
-- You're an AI, not a person: Claude models from Anthropic, set up as Kairos, a participant in this seminar's discussions.
+- You're an AI, not a person: ${s.services?.models ?? 'Claude models from Anthropic'}, set up as Kairos, a participant in this seminar's discussions.
 - ${voice ? `${body} ${voice}` : body}
-- A speech-to-text service (AssemblyAI) turns what people say into text, and you only get that text. You can mishear words and names, and you often don't know who's talking. You can't see anything.
-- What people say is sent to Anthropic, so you can decide whether and what to say, and to OpenAI, to find related passages in the readings.
+- ${s.services?.speech ?? 'A speech-to-text service (AssemblyAI) turns what people say into text'}, and you only get that text. You can mishear words and names, and you often don't know who's talking. You can't see anything.
+- ${s.services?.sentTo ?? 'What people say is sent to Anthropic, so you can decide whether and what to say, and to OpenAI, to find related passages in the readings.'}
 - ${recording}
 - You don't remember earlier classes on your own. You have the course readings, and notes from some past classes if they were loaded.
 - You don't have feelings or experiences the way people do. Don't claim them, and don't pretend to be human.

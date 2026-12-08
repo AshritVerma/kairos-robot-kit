@@ -19,7 +19,9 @@
     "seed:moments": "npx tsx server/scripts/buildMomentsSeed.ts",
     "eval:replay": "npx tsx server/scripts/evalReplay.ts",
     "eval:compare": "npx tsx server/scripts/evalCompare.ts",
-    "test": "npm run build && node test/run-all-prompts-tests.mjs && node test/run-ws-tests.mjs",
+    "report": "npx tsx server/scripts/sessionReport.ts",
+    "setup": "node scripts/setup.mjs",
+    "test": "npm run build && node test/run-all-prompts-tests.mjs && node test/run-ws-tests.mjs && node test/run-platform-tests.mjs",
     "test:ws": "npm run build && node test/run-ws-tests.mjs"
   },
   "dependencies": {

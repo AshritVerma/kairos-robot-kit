@@ -1,8 +1,8 @@
-import OpenAI from 'openai';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { pdfToText, runTogetherShare, RUN_TOGETHER_LIMIT } from './pdfText.js';
+import { embed, embeddingsConfigured, warnOnce } from './embeddings.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
@@ -67,37 +67,9 @@ export function splitIntoChunks(text: string, source: string, sourceType: 'readi
 
 // ── Embeddings ──────────────────────────────────────────────────
 
-let openaiClient: OpenAI | null = null;
-
-function getOpenAI(): OpenAI | null {
-  if (openaiClient) return openaiClient;
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  openaiClient = new OpenAI({ apiKey: key });
-  return openaiClient;
-}
-
-const EMBED_MODEL = 'text-embedding-3-small';
-const EMBED_BATCH_SIZE = 96;
-
+/** OpenAI's, or any OpenAI-compatible server's (embeddings.ts). */
 export async function embedTexts(texts: string[]): Promise<number[][]> {
-  const client = getOpenAI();
-  if (!client) throw new Error('OPENAI_API_KEY is not configured');
-
-  const results: number[][] = [];
-
-  for (let i = 0; i < texts.length; i += EMBED_BATCH_SIZE) {
-    const batch = texts.slice(i, i + EMBED_BATCH_SIZE);
-    const response = await client.embeddings.create({
-      model: EMBED_MODEL,
-      input: batch,
-    });
-    for (const item of response.data) {
-      results.push(item.embedding);
-    }
-  }
-
-  return results;
+  return embed(texts);
 }
 
 // ── Vector Store ────────────────────────────────────────────────
@@ -166,7 +138,16 @@ class VectorStore {
   query(queryEmbedding: number[], topK: number): Chunk[] {
     if (this.chunks.length === 0) return [];
 
-    const scored = this.chunks.map((chunk) => {
+    // Passages embedded by another model have vectors of another length; they can't be compared.
+    const comparable = this.chunks.filter((chunk) => chunk.embedding.length === queryEmbedding.length);
+    if (comparable.length < this.chunks.length) {
+      warnOnce(
+        'rag-dimensions',
+        `[RAG] ${this.chunks.length - comparable.length} passages were embedded by a different model than the one now ` +
+        'configured, so they are left out of searches. Rebuild the index: npm run seed:class-texts -- --force',
+      );
+    }
+    const scored = comparable.map((chunk) => {
       const base = cosineSimilarity(queryEmbedding, chunk.embedding);
       const bonus = chunk.kind === 'distillation' ? DISTILLATION_SCORE_BONUS : 0;
       return { chunk, score: base + bonus };
@@ -371,8 +352,9 @@ export async function writeSeedStoreScoped(
 
 export const store = new VectorStore();
 
+/** Embeddings are configured (OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL for a server of your own). */
 export function isRagAvailable(): boolean {
-  return !!process.env.OPENAI_API_KEY;
+  return embeddingsConfigured();
 }
 
 export function isRagPopulated(): boolean {

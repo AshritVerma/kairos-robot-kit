@@ -18,7 +18,8 @@ const PORT = process.env.PORT || '8788';
 const dataDir = mkdtempSync(join(tmpdir(), 'kairos-ws-tests-'));
 
 const env = { ...process.env, PORT, KAIROS_ALLOW_INJECT: '1', DATA_DIR: dataDir };
-for (const key of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'ASSEMBLYAI_API_KEY', 'ELEVENLABS_API_KEY']) env[key] = '';
+for (const key of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'ASSEMBLYAI_API_KEY', 'ELEVENLABS_API_KEY',
+  'KAIROS_LLM_PROVIDER', 'KAIROS_LLM_BASE_URL', 'KAIROS_LLM_API_KEY', 'KAIROS_EMBED_BASE_URL', 'KAIROS_EMBED_API_KEY']) env[key] = '';
 
 const server = spawn('node', ['dist-server/index.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';

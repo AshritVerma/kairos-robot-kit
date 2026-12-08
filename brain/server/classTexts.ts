@@ -1,6 +1,5 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import Anthropic from '@anthropic-ai/sdk';
 import {
   CLASS_TEXTS_SEED_PATH,
   extractPdfText,
@@ -10,6 +9,7 @@ import {
   writeSeedStoreScoped,
 } from './rag.js';
 import { DISTILL_MODEL, replyOptions } from './models.js';
+import { createLlmClient } from './llm.js';
 
 /**
  * Directory containing permanent class readings. Every PDF here becomes a built-in,
@@ -76,18 +76,16 @@ async function listClassTextPdfs(): Promise<string[]> {
 }
 
 /**
- * Generate a ~500-word distillation of a reading using Claude.
- * Returns null if no ANTHROPIC_API_KEY is configured or the call fails — the caller
+ * Generate a ~500-word distillation of a reading with the configured language model.
+ * Returns null if no language model is configured or the call fails — the caller
  * should fall back to full-text-only ingestion in that case.
  */
 export async function distillWithClaude(name: string, fullText: string): Promise<string | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.warn(`[ClassTexts] ANTHROPIC_API_KEY missing — skipping distillation for "${name}".`);
+  const client = createLlmClient();
+  if (!client) {
+    console.warn(`[ClassTexts] No language model configured — skipping distillation for "${name}".`);
     return null;
   }
-
-  const client = new Anthropic({ apiKey });
   const truncated = fullText.length > DISTILL_MAX_INPUT_CHARS
     ? fullText.slice(0, DISTILL_MAX_INPUT_CHARS) + '\n\n[... truncated for distillation ...]'
     : fullText;
@@ -188,7 +186,7 @@ export async function ensureClassTextsIngested(opts: EnsureOptions = {}): Promis
 
   if (!isRagAvailable()) {
     console.warn(
-      `[ClassTexts] OPENAI_API_KEY missing — cannot embed ${missing.length} missing readings. ` +
+      `[ClassTexts] No embeddings configured (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL) — cannot embed ${missing.length} missing readings. ` +
       `Run \`npm run seed:class-texts\` locally with keys set to commit embeddings.`
     );
     return { ingested: [], skipped };
