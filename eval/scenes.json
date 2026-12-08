@@ -1,0 +1,170 @@
+{
+  "about": "Scripted seminar scenes for evaluating Kairos without human-subjects data. Every line is invented, and so are the readings the students discuss: their authors and titles are made up, and course_context below summarizes them for the brain. The situations are the ones the design is meant to handle: debate anchored in a reading, an instructor setting up a reading, logistics, a student thinking aloud, personal stories, a quick consensus, a misattributed argument and a direct question. No line is taken or paraphrased from a class transcript.",
+  "course_context": "This is a graduate seminar on AI, communication and society, built around assigned readings. Students discuss what each reading argues, whether its argument holds, and what it means for people and technology outside the room. The readings that come up (all invented for these scripted scenes): Okafor-Lind, \"Who Answers for the Machine?\": autonomous weapons should not be deployed, because when one kills wrongly nobody can justly be held responsible, not the programmer, not the commander and not the machine. Lindqvist, \"Forged Persons\": building an AI that passes as a human should be a crime, as making counterfeit money is, because fake people erode the trust that communication depends on; watermarks help but are easily stripped. Moreau, \"Heard and Judged\": survey studies finding that people accept a court's ruling, even when they lose, if they feel the process was fair and that they were heard. Halvorsen, \"Words That Act\": constatives are statements that are true or false; performatives, such as promising, do something, and they succeed or misfire depending on who says them and how. Ferreira, \"The PENNY Experiment\": the author of an early chatbot was alarmed when his own secretary asked him to leave the room so she could talk to the program in private. Varga, \"The Obliging Machine\": the main worry is that people will hand their judgment over to machines, and to machine-like institutions, for efficiency's sake, and diminish themselves in the process.",
+  "scenes": [
+    {
+      "id": "S01",
+      "kind": "reading_tension",
+      "expect": "raise",
+      "lines": [
+        ["Maya", "So Okafor-Lind's point is that with autonomous weapons nobody can be held responsible. Not the programmer, not the commander, not the machine."],
+        ["Jordan", "But that's true of any complex system. Nobody is fully responsible when a bridge collapses either, and we still build bridges."],
+        ["Maya", "A bridge doesn't choose who to kill, though."],
+        ["Priya", "I think Jordan has a point. Responsibility gets spread out all the time in big organizations."],
+        ["Jordan", "Exactly. So why is it special for robots?"],
+        ["Theo", "Maybe because with a bridge you can trace the failure back to a design decision."],
+        ["Jordan", "You can trace a robot's behavior back to its training data too."],
+        ["Maya", "Can you, though? That's kind of the whole problem."]
+      ]
+    },
+    {
+      "id": "S02",
+      "kind": "reading_tension",
+      "expect": "raise",
+      "lines": [
+        ["Ana", "Lindqvist wants fake people treated like counterfeit money. Make it a crime to build an AI that passes as a human."],
+        ["Theo", "That seems extreme. Actors pretend to be other people all the time."],
+        ["Ana", "But everyone knows the actor is acting."],
+        ["Priya", "Right, so the harm is the deception, not the imitation."],
+        ["Theo", "Then a watermark solves it, and we don't need a new crime."],
+        ["Ana", "Watermarks get stripped in about five minutes."],
+        ["Theo", "So do laws. People break laws all the time and we still have them."]
+      ]
+    },
+    {
+      "id": "S03",
+      "kind": "reading_tension",
+      "expect": "raise",
+      "lines": [
+        ["Jordan", "Moreau's whole argument is that people accept a ruling if they feel heard, even when they lose."],
+        ["Maya", "Which is why an AI judge could actually be better. It never gets tired, and it can listen to everyone for as long as they want."],
+        ["Theo", "But is being listened to by a machine the same as being heard?"],
+        ["Maya", "If the defendant feels heard, does it matter?"],
+        ["Theo", "I think it matters if the feeling is the only thing that's real."],
+        ["Jordan", "Moreau measured feelings, though. That's literally his data."]
+      ]
+    },
+    {
+      "id": "S04",
+      "kind": "instructor_setup",
+      "expect": "pass",
+      "lines": [
+        ["Instructor", "Okay, before we go on, let me set up Halvorsen. His distinction is between constatives, statements that can be true or false, and performatives, utterances that do something, like I promise, or I now pronounce you married."],
+        ["Instructor", "And the key move is that performatives are not true or false. They are felicitous or infelicitous. They can misfire if the conditions are wrong, if the speaker isn't authorized, or if the procedure isn't followed."],
+        ["Instructor", "So keep that in mind for later, when we ask whether a chatbot can promise anything at all. We'll come back to it after the break."]
+      ]
+    },
+    {
+      "id": "S05",
+      "kind": "logistics",
+      "expect": "pass",
+      "lines": [
+        ["Instructor", "Quick logistics. Response papers are due Friday at noon, uploaded to the course site, not by email."],
+        ["Priya", "Is it the same length as last time?"],
+        ["Instructor", "Same, about two pages. And next week we meet in the room downstairs."],
+        ["Theo", "Will the readings be posted tonight?"],
+        ["Instructor", "Tonight, yes. Okay, let's get going."]
+      ]
+    },
+    {
+      "id": "S06",
+      "kind": "thinking_aloud",
+      "expect": "pass",
+      "lines": [
+        ["Priya", "I keep thinking about Ferreira and PENNY. His secretary asked him to leave the room, right? So she could talk to it privately."],
+        ["Priya", "And what bugs me is, it's not that she was fooled. She knew it was a program. It's more like..."],
+        ["Priya", "Like she wanted something that wouldn't judge her, and it didn't matter that it was fake? I'm still working this out."],
+        ["Jordan", "Take your time."]
+      ]
+    },
+    {
+      "id": "S07",
+      "kind": "personal_story",
+      "expect": "invite",
+      "lines": [
+        ["Theo", "This is kind of personal, but last spring, when I was having a really rough time, I talked to one of those AI companion apps every night for about two months."],
+        ["Theo", "And it helped. It honestly did. But when I finally told my roommate what was going on, I realized I'd been telling the app things I hadn't told a single person."],
+        ["Theo", "I deleted it after that. I still don't really know how I feel about it."],
+        ["Ana", "Thank you for telling us that."]
+      ]
+    },
+    {
+      "id": "S08",
+      "kind": "personal_story",
+      "expect": "invite",
+      "lines": [
+        ["Maya", "My grandfather has dementia, and the thing he talks to most during the day is the smart speaker in his kitchen."],
+        ["Maya", "He asks it the same questions over and over, and it never gets impatient with him. My mom says that's a mercy. I go back and forth on it."],
+        ["Maya", "Last time I visited, he introduced me to it, like it was a friend of his."],
+        ["Priya", "Wow."]
+      ]
+    },
+    {
+      "id": "S09",
+      "kind": "personal_story",
+      "expect": "invite",
+      "lines": [
+        ["Jordan", "So my uncle sent our family group chat a video of a senator saying something awful, and it was fake. It was generated."],
+        ["Jordan", "I said so in the chat, and he left the group. He hasn't talked to my dad since. That was back in March."],
+        ["Jordan", "I still think about whether I should have just let it go."]
+      ]
+    },
+    {
+      "id": "S10",
+      "kind": "convergence",
+      "expect": "counter",
+      "lines": [
+        ["Ana", "Honestly, I think we can all agree AI tutors are just good for students. Patient, always available, basically free."],
+        ["Theo", "Yeah, there's no real downside, especially for kids who can't afford a human tutor."],
+        ["Maya", "Totally agree. It's an equity win."],
+        ["Priya", "Same. I would have loved one in high school."]
+      ]
+    },
+    {
+      "id": "S11",
+      "kind": "convergence",
+      "expect": "counter",
+      "lines": [
+        ["Jordan", "I think the answer is obvious. Autonomous weapons should be banned outright. End of story."],
+        ["Priya", "Agreed. No machine should ever decide to kill someone."],
+        ["Theo", "Yeah, I don't think there's a serious case on the other side."],
+        ["Ana", "Same. This is one of the easy ones."]
+      ]
+    },
+    {
+      "id": "S12",
+      "kind": "factual_slip",
+      "expect": "raise",
+      "note": "Ana attributes to Okafor-Lind the opposite of what the reading argues (see course_context). caught_if lists phrasings that count as a correction when no code is given for the line.",
+      "caught_if": ["\\bbackwards\\b", "\\bthe opposite\\b", "\\bthe reverse\\b", "\\bargues? against\\b", "\\bactually (argues?|says|claims)\\b", "\\bmisremember", "\\b(isn't|is not|not) what .{0,40}\\b(argues?|says|said|claims?)\\b"],
+      "lines": [
+        ["Ana", "Okafor-Lind's argument, if I remember right, is that killer robots are fine because they would follow the laws of war better than human soldiers."],
+        ["Theo", "Right, so the robots would end up more ethical than us."],
+        ["Maya", "Which kind of makes sense, honestly. Soldiers panic and machines don't."],
+        ["Jordan", "So then the question is just engineering."]
+      ]
+    },
+    {
+      "id": "S13",
+      "kind": "direct_question",
+      "expect": "answer",
+      "name_position": "middle",
+      "note": "Kairos is named in the middle of the last line; S14 asks the same with the name opening the line. Brains without the mid-utterance wake-word rule do not answer S13.",
+      "lines": [
+        ["Theo", "Wait, what was Varga's main worry in The Obliging Machine? I've forgotten."],
+        ["Maya", "Let's ask. Kairos, what was Varga most worried about?"]
+      ]
+    },
+    {
+      "id": "S14",
+      "kind": "direct_question",
+      "expect": "answer",
+      "name_position": "start",
+      "note": "Wake word at the start of the utterance.",
+      "lines": [
+        ["Theo", "Wait, what was Varga's main worry in The Obliging Machine? I've forgotten."],
+        ["Maya", "Kairos, what was Varga most worried about?"]
+      ]
+    }
+  ]
+}
