@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121519">
+<meta name="referrer" content="no-referrer">
+<title>Kairos remote</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #121519; --panel: #1c2128; --line: #2b323c; --text: #eef1f4; --muted: #98a2ad;
+    --listening: #5d6d7e; --thinking: #3f7ddb; --hand: #f2a51f; --speaking: #20b3a3; --rec: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); }
+  main { max-width: 560px; margin: 0 auto; display: grid; gap: 14px; }
+  header { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .pill { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: var(--panel);
+    border: 1px solid var(--line); color: var(--muted); }
+  .pill.ok { color: var(--text); }
+  .pill.rec { color: #fff; background: var(--rec); border-color: var(--rec); }
+  .pill.rec::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+    border-radius: 50%; background: #fff; vertical-align: 1px; }
+  .state { border-radius: 18px; padding: 22px 18px; background: var(--panel); border: 3px solid var(--listening);
+    text-align: center; transition: border-color .2s, background .2s; min-height: 130px;
+    display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .state .label { font-size: 30px; font-weight: 700; letter-spacing: .01em; }
+  .state .hook { color: var(--muted); font-size: 16px; }
+  .state.thinking { border-color: var(--thinking); }
+  .state.speaking { border-color: var(--speaking); }
+  .state.hand { border-color: var(--hand); background: #2a2213; animation: glow 2s ease-in-out infinite; }
+  .state.offline { border-color: var(--line); opacity: .7; }
+  @keyframes glow { 50% { box-shadow: 0 0 0 6px rgba(242, 165, 31, .25); } }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { font: inherit; font-size: 18px; font-weight: 600; min-height: 64px; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 10px;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button:active { transform: scale(.98); background: #252b34; }
+  button:disabled { opacity: .45; }
+  button.primary { grid-column: 1 / -1; min-height: 84px; font-size: 22px; background: #2c3440; }
+  button.primary.ready { background: var(--hand); color: #1a1406; border-color: var(--hand); }
+  button.on { background: #3a2326; border-color: var(--rec); }
+  #session { grid-column: 1 / -1; min-height: 52px; font-size: 16px; color: var(--muted); }
+  .info { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+    display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; }
+  .info dt { color: var(--muted); }
+  .info dd { margin: 0; }
+  .info .last { font-size: 14px; }
+  #note { color: var(--muted); font-size: 14px; text-align: center; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span id="conn" class="pill">Connecting…</span>
+    <span id="rec" class="pill rec" hidden>Recording transcript</span>
+  </header>
+
+  <section id="state" class="state offline" aria-live="polite">
+    <div id="state-label" class="label">…</div>
+    <div id="hook" class="hook"></div>
+  </section>
+
+  <div class="buttons">
+    <button id="call_on" class="primary" data-action="call_on">Call on Kairos</button>
+    <button id="dismiss" data-action="dismiss">Dismiss</button>
+    <button id="repeat" data-action="repeat">Say again</button>
+    <button id="stop" data-action="stop">Stop talking</button>
+    <button id="mute" data-action="mute">Mute mic</button>
+    <button id="session" data-action="end">End session</button>
+  </div>
+
+  <dl class="info">
+    <dt>Session</dt><dd id="session-state">–</dd>
+    <dt>Microphone</dt><dd id="mic-state">–</dd>
+    <dt>Speaking now</dt><dd id="speaker">–</dd>
+    <dt>Condition</dt><dd id="label">–</dd>
+    <dt>Last line</dt><dd id="last-line" class="last">–</dd>
+  </dl>
+  <div id="note"></div>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?t=${encodeURIComponent(token)}`;
+  const LABELS = { listening: 'Listening', hand: 'Hand up', thinking: 'Thinking…', speaking: 'Speaking' };
+  const SESSION = { stopped: 'Stopped', connecting: 'Connecting to the brain…', running: 'Running',
+                    reconnecting: 'Reconnecting to the brain…' };
+  let ws = null;
+  let retry = null;
+  let status = {};
+  window.kairosRemote = { get status() { return status; } };
+
+  function connect() {
+    ws = new WebSocket(wsUrl);
+    ws.onopen = () => { $('conn').textContent = 'Connected to the bridge'; $('conn').className = 'pill ok'; };
+    ws.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === 'status') render(msg.status || {});
+      else if (msg.type === 'error') note(msg.message);
+    };
+    ws.onclose = () => {
+      $('conn').textContent = 'Bridge unreachable, retrying…';
+      $('conn').className = 'pill';
+      $('state').className = 'state offline';
+      clearTimeout(retry);
+      retry = setTimeout(connect, 1500);
+    };
+  }
+
+  function note(text) {
+    $('note').textContent = text || '';
+  }
+
+  function render(s) {
+    status = s;
+    const cue = s.session === 'running' ? (s.cue || 'listening') : 'offline';
+    $('state').className = `state ${cue}`;
+    $('state-label').textContent = s.session === 'running' ? (LABELS[cue] || cue) : (SESSION[s.session] || '…');
+    $('hook').textContent = s.hand && s.hook ? `wants to raise: ${s.hook}` : '';
+    $('rec').hidden = !s.recording;
+    $('session-state').textContent = SESSION[s.session] || s.session || '–';
+    $('mic-state').textContent = s.muted ? 'Muted' : 'On';
+    $('speaker').textContent = s.speaker || '–';
+    $('label').textContent = s.label || '–';
+    $('last-line').textContent = s.last_line || '–';
+    $('call_on').classList.toggle('ready', Boolean(s.hand));
+    const mute = $('mute');
+    mute.textContent = s.muted ? 'Unmute mic' : 'Mute mic';
+    mute.dataset.action = s.muted ? 'unmute' : 'mute';
+    mute.classList.toggle('on', Boolean(s.muted));
+    const stopped = s.session === 'stopped';
+    $('session').textContent = stopped ? 'Start session' : 'End session';
+    $('session').dataset.action = stopped ? 'start' : 'end';
+    for (const id of ['call_on', 'dismiss', 'repeat', 'stop']) $(id).disabled = stopped;
+  }
+
+  document.querySelectorAll('button[data-action]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const action = button.dataset.action;
+      if (action === 'end' && !confirm('End the session?')) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) { note('Not connected to the bridge.'); return; }
+      ws.send(JSON.stringify({ action }));
+      if (navigator.vibrate) navigator.vibrate(25);
+      note('');
+    });
+  });
+
+  connect();
+})();
+</script>
+</body>
+</html>

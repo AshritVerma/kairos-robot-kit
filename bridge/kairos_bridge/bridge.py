@@ -9,7 +9,13 @@ synthesized voice.
     await bridge.run()          # until bridge.quit()
 
 Controls (from a button, a key, a web page, a ROS topic...): `call_on()`,
-`dismiss()`, `repeat()`, `stop_talking()`, `start_session()`, `end_session()`.
+`dismiss()`, `repeat()`, `stop_talking()`, `set_muted()`, `start_session()`,
+`end_session()`. `status()` says what Kairos is doing; `watch(fn)` calls `fn()`
+whenever that may have changed (the phone remote uses both).
+
+Optional, on the bridge's own computer: speech recognition (`recognizer=`, the
+session then sends text instead of audio), telling voices apart (`voices=`),
+and per-session condition settings (`settings=`).
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ DEFAULT_BRAIN_URL = os.environ.get("KAIROS_WS_URL", "ws://127.0.0.1:8787/ws/audi
 MIC_GAP_S = 0.5  # the mic stays paused this long after the body stops talking, to cover room echo
 ANSWER_WINDOW_S = 6.0  # `thinking` this soon after a call-on or the wake word means an answer is coming
 RECONNECT_S = 2.0
+RECORDING_NOTICE = "I'm keeping a transcript of this session, not audio."
 
 # Must match _NAME_ALTS in the brain's server/wakeWord.ts, which decides when Kairos answers.
 NAME_ALTS = r"kairos|kai[\s-]*ros+|ky[\s-]*ros+|kyros|kiros|kyr[ou]s|karos|keros|cairo'?s?|chi[\s-]*ros|chiros"
@@ -47,6 +54,16 @@ def clean_for_speech(text: str) -> str:
     return " ".join(text.split())
 
 
+def describe_settings(settings: dict) -> str:
+    """One line for the log: `label=B, acknowledge=on, min_gap_s=45`."""
+    parts = []
+    for key, value in settings.items():
+        if isinstance(value, bool):
+            value = "on" if value else "off"
+        parts.append(f"{key}={value}")
+    return ", ".join(parts) or "defaults"
+
+
 class Bridge:
     def __init__(
         self,
@@ -59,10 +76,26 @@ class Bridge:
         listen_while_talking: bool = False,
         name_alts: str = NAME_ALTS,
         log: Callable[[str], None] = print,
+        settings: Optional[dict] = None,
+        recognizer=None,
+        voices=None,
+        vad=None,
+        recording_notice: Optional[str] = RECORDING_NOTICE,
     ):
         """`voice`: an AgentVoice to speak in Kairos's synthesized voice through
         `body.play` (None: the body's own voice). `mic`: an async iterator factory
-        for another microphone (None: `body.mic()`)."""
+        for another microphone (None: `body.mic()`).
+
+        `settings`: condition settings sent to the brain with `condition`
+        (label, acknowledge, disclosure_policy, timing_gate, min_gap_s,
+        raise_threshold, language, balance, friction_moves); None sends none.
+        `recognizer`: an asr.Recognizer to recognize speech here; the session
+        then starts with `"asr": "client"` and sends `utterance` messages
+        instead of audio. `voices`: a voices.VoiceTracker that labels who is
+        speaking ("Voice 1", ...) and sends `set_speaker` when it changes.
+        `vad`: the voice-activity detector for both (vad.EnergyVad by default).
+        `recording_notice`: said once when the brain starts recording a run
+        (None or "" to stay silent); the body's `show_recording` is called either way."""
         self.body = body
         self.brain_url = brain_url
         self.voice = voice if (voice is not None and body.can_play_audio) else None
@@ -71,16 +104,22 @@ class Bridge:
         self.listen_while_talking = listen_while_talking and body.hears_itself is False
         self.wake_re = wake_word_re(name_alts)
         self.log = log
+        self.settings = {k: v for k, v in (settings or {}).items() if v is not None}
+        self.recording_notice = recording_notice or None
 
         self.ws = None
         self.session_wanted = False
         self.session_state = "stopped"  # connecting, running, reconnecting
         self.recording = {"on": False, "run": None}
+        self.recording_shown = False
+        self.announced_runs: set[str] = set()
         self.muted = False
         self.tasks: set[asyncio.Task] = set()
         self.session_task: Optional[asyncio.Task] = None
         self._quit = asyncio.Event()
         self.on_message: Optional[Callable[[dict], Awaitable[None] | None]] = None  # extra hook for UIs
+        self.watchers: list[Callable[[], None]] = []
+        self.condition_ack: Optional[dict] = None
 
         # Speech and cues
         self.lines: asyncio.Queue[tuple[str, bool | None, int | None]] = asyncio.Queue()
@@ -88,14 +127,34 @@ class Bridge:
         self.playing: Optional[tuple[int, str]] = None  # (line_id, voice) once the body's sound starts
         self.speech_epoch = 0
         self.hand_raised = False
+        self.hook: Optional[str] = None  # what Kairos raised its hand about
         self.answering = False
         self.answer_expected_until = 0.0
         self.last_state: Optional[str] = None
+        self.last_line: Optional[str] = None
         self.cue: Optional[Cue] = None
         self.cue_epoch = 0
         self.cue_lock = asyncio.Lock()
         self.last_line_filler = True
         self.warned_audio = False
+
+        # Listening on this computer: voice tracking and speech recognition
+        self.asr = "client" if recognizer is not None else "server"
+        self.voices = voices
+        self.speaker: Optional[str] = None  # the voice label last sent with set_speaker
+        self.recognition = None
+        self.listening = None
+        if recognizer is not None or voices is not None:
+            from .listening import Listening  # noqa: PLC0415 - needs numpy, only when used
+
+            if voices is not None:
+                voices.on_label = self._on_voice
+            if recognizer is not None:
+                from .asr import LocalRecognition  # noqa: PLC0415
+
+                self.recognition = LocalRecognition(
+                    recognizer, self.send, log=log, speaker=lambda: voices.segment_label if voices else None)
+            self.listening = Listening(body.mic_rate, tracker=voices, recognition=self.recognition, vad=vad)
         body.attach(self)
 
     # ── Running ─────────────────────────────────────────────────────────
@@ -112,6 +171,8 @@ class Bridge:
         await self._show(Cue.LISTENING)
         self.spawn(self._speak_lines())
         self.spawn(self._pump_mic())
+        if self.recognition is not None:
+            self.spawn(self.recognition.run())
         if start:
             await self.start_session()
         try:
@@ -125,6 +186,41 @@ class Bridge:
     def quit(self) -> None:
         self._quit.set()
 
+    # ── Watching (for remotes and other UIs) ────────────────────────────
+
+    def watch(self, fn: Callable[[], None]) -> None:
+        """Call `fn()` (no arguments, on the event loop) whenever `status()` may have changed."""
+        self.watchers.append(fn)
+
+    def unwatch(self, fn: Callable[[], None]) -> None:
+        if fn in self.watchers:
+            self.watchers.remove(fn)
+
+    def _changed(self) -> None:
+        for fn in list(self.watchers):
+            try:
+                fn()
+            except Exception as e:  # noqa: BLE001 - a broken UI shouldn't stop the bridge
+                self.log(f"[kairos] a status watcher failed: {e}")
+
+    def status(self) -> dict:
+        """What Kairos is doing, for a remote or a dashboard."""
+        return {
+            "session": self.session_state,
+            "state": self.last_state,
+            "cue": self.cue.value if self.cue else None,
+            "hand": self.hand_raised,
+            "hook": self.hook if self.hand_raised else None,
+            "talking": self.talking,
+            "recording": bool(self.recording["on"]),
+            "muted": self.muted,
+            "speaker": self.speaker,
+            "last_line": self.last_line,
+            "label": self.settings.get("label"),
+            "asr": self.asr,
+            "body": self.body.name,
+        }
+
     # ── Session with the brain ──────────────────────────────────────────
 
     async def start_session(self) -> None:
@@ -133,6 +229,7 @@ class Bridge:
         self.session_wanted = True
         self.recording = {"on": False, "run": None}
         self.session_task = self.spawn(self._run_session())
+        self._changed()
 
     async def end_session(self) -> None:
         if not self.session_wanted:
@@ -148,26 +245,41 @@ class Bridge:
             self.session_task.cancel()
         self.hand_raised = self.answering = False
         await self.stop_talking()
+        if self.listening is not None:
+            self.listening.cut()
+        await self._show_recording(False, wait=True)
         self.session_state = "stopped"
         self.log("[kairos] session ended")
+        self._changed()
 
     def condition(self) -> dict:
         msg = {"type": "condition", "body": self.body.name, "voice": "elevenlabs" if self.voice else "robot"}
         if self.body.description:
             msg["body_description"] = self.body.description
+        msg.update(self.settings)
         return msg
+
+    def start_message(self) -> dict:
+        start = {"type": "start", "sample_rate": self.body.mic_rate, "client": "bridge", "eval": self.record}
+        if self.record and self.recording["run"]:
+            start["eval_run"] = self.recording["run"]
+        if self.asr == "client":
+            start["asr"] = "client"
+        return start
 
     async def _run_session(self) -> None:
         reached = False
         while self.session_wanted:
             self.session_state = "reconnecting" if reached else "connecting"
+            self._changed()
             try:
                 async with websockets.connect(self.brain_url, max_size=None, open_timeout=5) as ws:
-                    start = {"type": "start", "sample_rate": self.body.mic_rate, "client": "bridge", "eval": self.record}
-                    if self.record and self.recording["run"]:
-                        start["eval_run"] = self.recording["run"]
-                    await ws.send(json.dumps(start))
+                    await ws.send(json.dumps(self.start_message()))
                     await ws.send(json.dumps(self.condition()))
+                    if self.listening is not None:
+                        self.listening.restart()
+                    if self.speaker:
+                        await ws.send(json.dumps({"type": "set_speaker", "label": self.speaker}))
                     self.ws, reached = ws, True
                     async for raw in ws:
                         if isinstance(raw, bytes):
@@ -185,6 +297,7 @@ class Bridge:
             if not self.session_wanted:
                 return
             self.session_state = "reconnecting"
+            self._changed()
             self.log(f"[kairos] {message}")
             await asyncio.sleep(RECONNECT_S)
 
@@ -203,7 +316,10 @@ class Bridge:
             self.session_state = "running"
             self.log("[kairos] session started")
         elif kind == "eval_status":
-            self.recording = {"on": bool(msg.get("on")), "run": msg.get("run") or self.recording["run"]}
+            await self._on_eval_status(msg)
+        elif kind == "condition_ack":
+            self.condition_ack = msg.get("settings") if isinstance(msg.get("settings"), dict) else {}
+            self.log(f"[kairos] condition: {describe_settings(self.condition_ack)}")
         elif kind == "utterance":
             text = msg.get("text", "")
             self.log(f"  {msg.get('speaker') or 'Someone'}: {text}")
@@ -212,12 +328,21 @@ class Bridge:
         elif kind == "state":
             self._on_state(msg.get("state"))
         elif kind == "thread":
+            self.hook = msg.get("hook") or msg.get("preview") or None
             self.log(f"  (Kairos raises its hand: {msg.get('hook') or msg.get('preview') or ''})")
         elif kind == "hand_raised_reminder":
             if self.cue == Cue.HAND_RAISED:
                 self.spawn(self._call(self.body.remind))
         elif kind == "hand_raised_dropped":
             self.log("  (Kairos lowers its hand)")
+        elif kind == "acknowledge":
+            reason = msg.get("reason")
+            self.log(f"  (Kairos nods{': ' + str(reason) if reason else ''})")
+            self.spawn(self._call(self.body.acknowledge))
+        elif kind == "gate":
+            detail = msg.get("detail")
+            detail = f" {json.dumps(detail, separators=(',', ':'))}" if detail else ""
+            self.log(f"  (the {msg.get('rule') or '?'} rule kept Kairos's hand down{detail})")
         elif kind == "agent_utterance":
             self._on_line(msg)
         elif kind == "session_reset":
@@ -229,12 +354,34 @@ class Bridge:
             result = self.on_message(msg)
             if asyncio.iscoroutine(result):
                 await result
+        self._changed()
 
     def _on_audio(self) -> None:
         if not self.last_line_filler and not self.warned_audio:
             self.warned_audio = True
             self.log("[kairos] the brain is sending MP3 for its lines (it has an ElevenLabs key); the bridge "
                      "ignores it. Unset ELEVENLABS_API_KEY in the brain to stop paying for audio nobody hears.")
+
+    # ── Privacy ─────────────────────────────────────────────────────────
+
+    async def _on_eval_status(self, msg: dict) -> None:
+        on = bool(msg.get("on"))
+        self.recording = {"on": on, "run": msg.get("run") or self.recording["run"]}
+        await self._show_recording(on)
+        run = str(self.recording["run"] or "")
+        if on and self.recording_notice and run not in self.announced_runs:
+            self.announced_runs.add(run)  # once per recorded run, not again after a reconnect
+            self.lines.put_nowait((self.recording_notice, None, None))
+
+    async def _show_recording(self, on: bool, wait: bool = False) -> None:
+        if on == self.recording_shown:
+            return
+        self.recording_shown = on
+        self.log("  (recording the transcript, no audio)" if on else "  (not recording)")
+        if wait:
+            await self._call(self.body.show_recording, on)
+        else:
+            self.spawn(self._call(self.body.show_recording, on))
 
     # ── Cues ────────────────────────────────────────────────────────────
 
@@ -272,6 +419,7 @@ class Bridge:
         self.cue = cue
         self.cue_epoch += 1
         self.spawn(self._apply_cue(cue, self.cue_epoch))
+        self._changed()
 
     async def _apply_cue(self, cue: Cue, epoch: int) -> None:
         async with self.cue_lock:  # cues reach the body in the order they were set
@@ -299,6 +447,7 @@ class Bridge:
         self.hand_raised = False
         if not filler:
             self.answering = False
+            self.last_line = text or self.last_line
         if text:
             self.lines.put_nowait((text, filler, msg.get("line_id")))
 
@@ -308,6 +457,7 @@ class Bridge:
             epoch = self.speech_epoch
             self.talking = True
             self._set_cue(Cue.SPEAKING)
+            self._changed()
             loop = asyncio.get_running_loop()
             voice_name = "elevenlabs" if self.voice else "robot"
 
@@ -331,6 +481,7 @@ class Bridge:
             if epoch == self.speech_epoch and self.lines.empty():
                 self.talking = False
                 self._set_cue(self._resting_cue())
+                self._changed()
 
     def _line_started(self, line_id: Optional[int], voice: str, at: float, epoch: int) -> None:
         if line_id is None or epoch != self.speech_epoch:
@@ -358,24 +509,45 @@ class Bridge:
             await self._call(self.body.stop_speaking)
             self.talking = False
         self._set_cue(self._resting_cue())
+        self._changed()
 
     # ── Microphone ──────────────────────────────────────────────────────
 
     async def _pump_mic(self) -> None:
         try:
             source = self.mic_source() if self.mic_source else self.body.mic()
-        except NotImplementedError:
-            self.log("[kairos] this body has no microphone; run with --mic laptop or pass mic=")
-            return
+            await self._stream_mic(source)
+        except NotImplementedError as e:
+            if str(e):
+                self.log(f"[kairos] no microphone: {e}")
+            else:
+                self.log("[kairos] this body has no microphone; run with --mic laptop or pass mic=")
+
+    async def _stream_mic(self, source) -> None:
         async for chunk in source:
             if self.ws is None or self.muted:
                 continue
             if self.talking and not self.listen_while_talking:
                 chunk = bytes(len(chunk))  # silence keeps the brain's transcript clock in step
+            if self.listening is not None:
+                try:
+                    self.listening.feed(chunk)
+                except Exception as e:  # noqa: BLE001 - keep streaming even if local listening breaks
+                    self.log(f"[kairos] local listening failed: {e}")
+                    self.listening = None
+            if self.asr == "client":
+                continue  # recognized here: the brain gets text, not audio
             try:
                 await self.ws.send(chunk)
             except websockets.exceptions.ConnectionClosed:
                 pass  # _run_session reconnects
+
+    def _on_voice(self, label: str) -> None:
+        """The voice tracker heard a different voice: tell the brain who is speaking now."""
+        self.speaker = label
+        self.log(f"  ({label} is speaking)")
+        self.spawn(self.send({"type": "set_speaker", "label": label}))
+        self._changed()
 
     # ── Controls ────────────────────────────────────────────────────────
 
@@ -395,6 +567,9 @@ class Bridge:
 
     def set_muted(self, muted: bool) -> None:
         self.muted = muted
+        if muted and self.listening is not None:
+            self.listening.cut()
+        self._changed()
 
     async def set_recording(self, on: bool) -> None:
         self.record = on

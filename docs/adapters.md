@@ -56,11 +56,21 @@ On Jibo: ring off, amber ring and "I have a thought", blue ring, teal ring.
 - `play(pcm, rate, on_start)`: play 16-bit mono PCM. Set `can_play_audio = True` and Kairos can speak in its synthesized voice on your robot (`--voice agent`, needs ELEVENLABS_API_KEY).
 - `stop_speaking()`: cut off speech when someone dismisses Kairos.
 - `remind()`: re-signal a raised hand (default: show the hand again).
-- `acknowledge()`: a silent nod that takes no turn. The brain doesn't ask for it yet; it's there for bodies that want to try responding to a personal story without speaking.
-- `look_at(target)`: turn toward someone.
+- `acknowledge()`: a silent acknowledgment that takes no turn, such as a nod or a glance toward the speaker. The brain asks for it (`acknowledge`) when the session's condition offers it (`--nod`, or `--disclosure-policy nonverbal`), for example after someone shares something personal. Keep it short and quiet, and unlike the raised hand. Jibo nods; the laptop prints `( nods )`.
+- `show_recording(on)`: show whether the session is being recorded (the transcript and Kairos's decisions, never audio): a small light, an icon, a line on a screen. The bridge calls it when the brain's `eval_status` turns recording on or off, and with `False` when the session ends. Default: nothing. The laptop prints it, Jibo shows "Transcript on" on his screen for a few seconds (not while his hand is up). The bridge also says "I'm keeping a transcript of this session, not audio." once per recorded run, in the body's voice (`--recording-notice TEXT` changes it, `--no-recording-notice` turns it off).
+- `look_at(azimuth_deg)`: turn toward a direction: degrees from straight ahead, positive to the robot's left, `None` for the rest pose.
 - `attach(bridge)`: keep the bridge if your robot has its own controls, such as a head-touch sensor that calls on Kairos: `await bridge.call_on()`.
 
 Set `hears_itself = False` only if the robot's echo cancellation keeps its own voice out of its microphone; otherwise the bridge sends silence while it talks.
+
+## Beyond the body
+
+These work with any body and need nothing from it:
+
+- A phone remote for the facilitator: `--remote PORT` ([remote.md](remote.md)).
+- Speech recognition and telling voices apart on the bridge's computer: `--asr whisper`, `--track-voices` ([local-speech.md](local-speech.md)). A robot's microphone at any sample rate is resampled to 16 kHz for them.
+- Condition settings for a study: `--label`, `--nod`, `--disclosure-policy`, `--timing-gate`, `--min-gap`, `--threshold`, `--language`, `--balance`, `--friction-moves` ([protocol.md](protocol.md#condition-settings)). In Python: `Bridge(body, url, settings={"label": "B", "acknowledge": True})`.
+- No robot at all: the browser body ([browser-body.md](browser-body.md)).
 
 ## Testing a body without a brain
 

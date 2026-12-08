@@ -7,7 +7,8 @@ speaker on port 3838. Before running: put Jibo on the same Wi-Fi, launch
 network access". Give the bridge his name or IP address (`--host` or JIBO_HOST).
 
 Light ring: off = listening, amber with "I have a thought" on screen = hand up,
-blue = thinking, teal = speaking.
+blue = thinking, teal = speaking. When recording starts or stops, his screen
+says so for a few seconds (not while his hand is up).
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ THINKING = (0.0, 0.15, 0.6)
 HAND_RAISED = (1.0, 0.55, 0.0)
 SPEAKING = (0.0, 0.6, 0.5)
 HAND_RAISED_TEXT = "I have a thought"
+RECORDING_TEXT = {True: "Transcript on\n(no audio)", False: "Transcript off"}
+RECORDING_TEXT_S = 4
 HAND_RAISED_ANIMATION = "Thinking_Lightbulb"
 THINKING_ANIMATION = "Thinking_00"
 # Silent animations that start and end in his neutral pose, so they chain while he plays audio.
@@ -112,8 +115,8 @@ class JiboClient:
     def motion(self, name: str) -> str:
         return self.call("play_motion", timeout=60, name=name)
 
-    def show_text(self, text: str, font_size: int = 90) -> str:
-        return self.call("display_text", text=text, hold_seconds=-1, font_size=font_size)
+    def show_text(self, text: str, font_size: int = 90, hold_seconds: float = -1) -> str:
+        return self.call("display_text", text=text, hold_seconds=hold_seconds, font_size=font_size)
 
     def clear_screen(self) -> str:
         return self.call("dismiss_display")
@@ -152,6 +155,7 @@ class JiboBody(Body):
         self.host = host
         self.jibo: JiboClient | None = None
         self._stop = threading.Event()
+        self._cue: Cue | None = None
 
     async def connect(self) -> None:
         self.jibo = await asyncio.to_thread(lambda: JiboClient(self.host).connect())
@@ -184,6 +188,7 @@ class JiboBody(Body):
 
     async def show(self, cue: Cue) -> None:
         j = self.jibo
+        self._cue = cue
         if cue != Cue.HAND_RAISED:
             await self._do(j.clear_screen)
         if cue == Cue.THINKING:
@@ -257,6 +262,10 @@ class JiboBody(Body):
 
     async def acknowledge(self) -> None:
         self._background(self.jibo.motion, "nod")
+
+    async def show_recording(self, on: bool) -> None:
+        if self._cue != Cue.HAND_RAISED:  # his screen is saying "I have a thought"; the log has it
+            await self._do(self.jibo.show_text, RECORDING_TEXT[on], 60, RECORDING_TEXT_S)
 
     async def look_at(self, target) -> None:  # noqa: ARG002 - no speaker localization yet
         await self._do(self.jibo.look)
