@@ -18,6 +18,8 @@ const tests = [
   ['snapshot diff', 'prompts-snapshot.test.mjs'],
   ['course-context resolver', 'course-context-test.mjs'],
   ['sensemaking gating', 'sensemaking-gating-test.mjs'],
+  ['condition settings, balance, timing gate, ASR language', 'conditions-test.mjs'],
+  ['condition prompts: nod, disclosure policy, friction moves, language', 'condition-prompts-test.mjs'],
   ['drafting angle + word caps', 'drafting-angle-test.mjs'],
   ['critic gate', 'critic-test.mjs'],
   ['persona-drift auditor', 'auditor-test.mjs'],

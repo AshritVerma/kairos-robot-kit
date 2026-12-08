@@ -17,6 +17,7 @@ import {
   draftingUserEvolution,
   buildDraftingSystem,
   resolveCourseContext,
+  speechOptionsFor,
 } from './prompts.js';
 import { retrieveMoments, isMomentIndexPopulated } from './momentIndex.js';
 import { parseAndVerifyQuotes, stripQuoteMarkup, buildSpeakerCorpus } from './quotes.js';
@@ -115,7 +116,8 @@ export class DraftingService {
       userMessage += `\n\n## Self-editor feedback\n\nYour previous attempt was rejected because: ${req.criticFeedback}\n\nRejected attempt:\n"${rejected}"\n\nWrite a new contribution that fixes that specific problem. Do not repeat the rejected attempt.`;
     }
 
-    const systemPrompt = buildDraftingSystem(resolveCourseContext(), req.thread.angle);
+    // The session's language and friction moves (docs/conditions.md).
+    const systemPrompt = buildDraftingSystem(resolveCourseContext(), req.thread.angle, speechOptionsFor(this.state.settings));
     try {
       const response = await this.anthropic.messages.create(
         {

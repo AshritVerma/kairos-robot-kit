@@ -10,7 +10,8 @@
  *   - then binary frames: Int16 LE PCM at sample_rate, mono
  *   - JSON control:       {"type":"call_on"} | {"type":"dismiss"} | {"type":"stop"} |
  *                        {"type":"repeat"} (say the last line again) |
- *                        {"type":"condition","body","voice","body_description"} (what Kairos speaks through) |
+ *                        {"type":"condition","body","voice","body_description"} (what Kairos speaks through,
+ *                        plus the per-session settings in docs/conditions.md) |
  *                        {"type":"playback","state":"start"|"end"|"stopped","line_id","voice","client_t"}
  *                        (when the client played one of Kairos's lines, for recorded runs) |
  *                        {"type":"set_eval","on"} | {"type":"end_eval"}
@@ -24,6 +25,9 @@
  *                                                   its lines, fillers too, for playback reports)
  *   - {"type":"eval_status","on","run"}             after start and every eval change
  *   - {"type":"thread","hook","angle","preview"}
+ *   - {"type":"condition_ack","settings"}          the condition settings in force, after each condition
+ *   - {"type":"acknowledge","utterance_id","reason"} a silent nod: no hand, no turn
+ *   - {"type":"gate","rule","detail"}              a condition rule held a move back (docs/conditions.md)
  *   - {"type":"speech_start"}                       begin TTS streaming
  *   - binary frames: MP3 audio chunks
  *   - {"type":"speech_end"}                         finish TTS streaming
@@ -41,9 +45,15 @@ import { WebSocketServer, WebSocket } from 'ws';
 import Anthropic from '@anthropic-ai/sdk';
 import { SessionState, type KairosState, type Utterance, type Thread, type Draft } from './state.js';
 import { IngestionService } from './ingestion.js';
-import { SenseMakingService, resolveBaseRaiseThreshold, buildNumberedTranscript, buildTriggerRef } from './sensemaking.js';
+import { SenseMakingService, buildNumberedTranscript, buildTriggerRef } from './sensemaking.js';
 import { DraftingService } from './drafting.js';
 import { WakeState } from './wakeWord.js';
+// Per-session condition settings and the code rules they turn on (docs/conditions.md).
+import { applyCondition, conditionDefaults, type ConditionSettings } from './conditions.js';
+import { ContributionClock, currentFloor, moveEffect, timingGate, type GateRule } from './gates.js';
+import { localizeFixedLine } from './language.js';
+import type { BalanceSnapshot } from './balance.js';
+import type { SenseMakingResult } from './state.js';
 import { classifyCallOn, answerDirectQuestion } from './classifier.js';
 import { speak as ttsSpeak, playFiller, generateFillerAudio, type SpeakSink, type SpeakAttribution } from './speaking.js';
 import { runCritic, isCriticEnabled } from './critic.js';
@@ -90,6 +100,36 @@ function shortString(value: unknown, max = 40): string | null {
 /** KAIROS_* settings that don't change what Kairos does, left out of a run's settings. */
 const NOT_BEHAVIOR_ENV = new Set(['KAIROS_EVAL_DIR', 'KAIROS_EVAL_IDLE_MIN', 'KAIROS_HOST', 'KAIROS_ALLOW_INJECT']);
 
+/** Under the nonverbal disclosure policy, a call-on this soon after a personal disclosure gets an
+ *  invitation to say more rather than a test (docs/conditions.md). */
+const DISCLOSURE_RECENT_MS = 90_000;
+/** How many decisions the `_inject_decision` test hook can queue. */
+const MAX_INJECTED_DECISIONS = 20;
+
+/** What GET /api/session shows about an open session. */
+export interface SessionDescription {
+  session_id: string;
+  client: string;
+  state: KairosState;
+  elapsed_minutes: number;
+  has_thread: boolean;
+  has_draft: boolean;
+  muted: boolean;
+  utterance_count: number;
+  recording_run: string | null;
+  body: string | null;
+  voice: string | null;
+  /** The condition settings in force (docs/conditions.md). */
+  settings: ConditionSettings;
+  /** The raise threshold now: the persona-drift auditor's, if it raised it, else the setting. */
+  raise_threshold_now: number;
+  /** Turns and words by anonymous voice. */
+  balance: BalanceSnapshot;
+  /** Silent nods sent, and moves each code rule held back. */
+  acknowledged: number;
+  gated: Record<GateRule, number>;
+}
+
 export class WsSession {
   readonly state = new SessionState();
   private startReceived = false;
@@ -98,13 +138,25 @@ export class WsSession {
   private client = 'unknown';
   /** Records the session when the client turns evaluation on. */
   private readonly eval = new SessionRecorder();
-  /** What the client last said Kairos speaks through, for a recording started later. */
-  private condition: { body: string | null; jibo: string | null; voice: string | null } | null = null;
+  /** What the client last said Kairos speaks through, and the condition settings then in force, for a
+   *  recording started later. */
+  private condition: { body: string | null; jibo: string | null; voice: string | null; settings?: ConditionSettings } | null = null;
   /** Kairos's last real line, for "say that again". */
   private lastLine: { text: string; attribution?: SpeakAttribution } | null = null;
   /** How many lines Kairos has sent, fillers too. Each agent_utterance carries its number,
    *  so a client can report when that line played. */
   private linesSent = 0;
+  /** This session's id in GET /api/session. */
+  readonly id = `ws${++sessionsOpened}`;
+  /** When Kairos's last spoken contribution ends, for the timing gate's minimum gap. */
+  private readonly contributionClock = new ContributionClock();
+  /** The latest line sense-making called a personal disclosure, until Kairos makes a contribution. */
+  private lastDisclosure: { utteranceId: string; at: number } | null = null;
+  /** Decisions from the `_inject_decision` test hook, used in place of asking the model. */
+  private injectedDecisions: string[] = [];
+  /** Silent nods sent, and moves each code rule held back, this session. */
+  private acknowledged = 0;
+  private gated: Record<GateRule, number> = { min_gap: 0, floor: 0, disclosure: 0 };
   private ingestion: IngestionService | null = null;
   private sensemaking: SenseMakingService;
   private drafting: DraftingService;
@@ -319,9 +371,10 @@ export class WsSession {
         // Any robot can describe itself in a sentence, for answers about what Kairos speaks through.
         const bodyDescription = shortString(msg.body_description, 300);
         this.state.condition = { body, voice, bodyDescription };
-        this.condition = { body, jibo: shortString(msg.jibo, 80), voice };
+        const settings = this.applyConditionSettings(msg);
+        this.condition = { body, jibo: shortString(msg.jibo, 80), voice, settings };
         this.eval.condition(this.condition);
-        console.log(`[WS] condition: ${body ?? '?'}, ${voice ?? '?'} voice`);
+        console.log(`[WS] condition: ${body ?? '?'}, ${voice ?? '?'} voice; settings ${JSON.stringify(settings)}`);
         break;
       }
       case 'set_eval':
@@ -339,7 +392,21 @@ export class WsSession {
         this.sendEvalStatus();
         break;
       case 'playback':
-        // Recorded above. Only evaluation runs use it, to time Kairos's lines (evalReport.ts).
+        // Recorded above. Evaluation runs use it to time Kairos's lines (evalReport.ts), and the
+        // timing gate to know when Kairos's last contribution ended.
+        this.contributionClock.played(Number(msg.line_id), String(msg.state ?? ''));
+        break;
+      case '_inject_decision':
+        // Test affordance: the next sense-making decision, written as the model would write it, so a
+        // brain without an API key can be driven through raises, nods and the condition rules.
+        if (process.env.KAIROS_ALLOW_INJECT === '1') {
+          const decision = (msg as { decision?: unknown }).decision;
+          if (this.injectedDecisions.length < MAX_INJECTED_DECISIONS) {
+            this.injectedDecisions.push(typeof decision === 'string' ? decision : JSON.stringify(decision ?? {}));
+          }
+        } else {
+          this.sendJson({ type: 'error', message: '_inject_decision disabled' });
+        }
         break;
       case 'dismiss':
         console.log('[WS] dismiss received');
@@ -402,7 +469,8 @@ export class WsSession {
       resume: shortString(resume),
       replayOf: shortString(replayOf),
       settings: {
-        raise_threshold: this.state.drift.raiseThreshold ?? resolveBaseRaiseThreshold(),
+        raise_threshold: this.state.drift.raiseThreshold ?? this.state.settings.raise_threshold,
+        condition: this.state.settings,
         fast_model: FAST_MODEL,
         speech_model: SPEECH_MODEL,
         critic: isCriticEnabled(),
@@ -424,7 +492,8 @@ export class WsSession {
 
   /** What Kairos may say about itself: its body and voice, and whether it's being recorded. */
   private aboutSession(): AboutSession {
-    return { ...this.state.condition, recording: this.eval.on };
+    const settings = this.state.settings;
+    return { ...this.state.condition, recording: this.eval.on, language: settings.language, frictionMoves: settings.friction_moves };
   }
 
   handleBinaryFrame(buf: Buffer): void {
@@ -449,6 +518,7 @@ export class WsSession {
       {
         mintId: () => this.state.nextUtteranceId(),
         resolveSpeaker: () => this.state.currentSpeakerLabel,
+        language: () => this.state.settings.language,
       },
     );
     await this.ingestion.start(this.sampleRate);
@@ -490,24 +560,40 @@ export class WsSession {
     let result;
     const senseStarted = Date.now();
     try {
-      result = await this.sensemaking.run(utt);
+      result = this.injectedDecision() ?? await this.sensemaking.run(utt);
     } catch (err) {
       console.error('[WS] sense-making threw:', err);
       this.settleAfterSensemaking();
       return;
     }
+    // The condition's code rules (docs/conditions.md) can turn the move into a nod or hold it back.
+    const ruled = this.applyConditionRules(result, utt);
+    result = ruled.result;
     this.eval.event('_eval.sense', {
       utterance: utt.id,
       action: result.action,
       confidence: result.confidence,
       threshold: result.threshold ?? null,
       gated_from: result.gatedFrom ?? null,
+      blocked_by: ruled.rule,
+      blocked_action: ruled.heldBack,
+      // Only the disclosure policy asks sense-making whether its trigger is a disclosure.
+      disclosure: this.state.settings.disclosure_policy === 'nonverbal' ? Boolean(result.disclosure) : null,
       hook: result.hook,
       angle: result.angle,
       triggers: result.triggerIndices,
       reason: result.reason,
       ms: Date.now() - senseStarted,
     });
+
+    if (result.action === 'acknowledge') {
+      // A silent nod toward the speaker: no hand, no turn. Bodies without a nod can ignore it.
+      console.log(`[WS] sensemaking: acknowledge — ${result.reason}`);
+      this.acknowledged += 1;
+      this.sendJson({ type: 'acknowledge', utterance_id: utt.id, reason: result.reason });
+      this.settleAfterSensemaking();
+      return;
+    }
 
     // Decision routing.
     if (result.action === 'pass') {
@@ -594,6 +680,151 @@ export class WsSession {
     const t = utt.text.trim();
     if (t.length <= 100) return t;
     return t.slice(0, 100) + '…';
+  }
+
+  // ── Per-session condition settings and their code rules (docs/conditions.md) ──
+
+  /** The next decision queued by the `_inject_decision` test hook, read like the model's; null if none. */
+  private injectedDecision(): SenseMakingResult | null {
+    const raw = this.injectedDecisions.shift();
+    return raw === undefined ? null : this.sensemaking.decideFrom(raw);
+  }
+
+  /** Apply a condition message's settings and answer with the values in force. Invalid values are
+   *  ignored, and named in an error message. */
+  private applyConditionSettings(msg: Record<string, unknown>): ConditionSettings {
+    const before = this.state.settings;
+    const { request, invalid } = applyCondition(this.state.conditionRequest, msg);
+    this.state.conditionRequest = request;
+    const settings = this.state.settings;
+    if (invalid.length) {
+      this.sendJson({ type: 'error', message: `condition: ignored invalid ${invalid.join(', ')} (see docs/conditions.md)` });
+    }
+    // A new raise threshold starts over: the persona-drift auditor bumps up from it again.
+    if (settings.raise_threshold !== before.raise_threshold) this.state.drift.raiseThreshold = null;
+    // Another language may need another speech-recognition model.
+    if (settings.language !== before.language) void this.ingestion?.reconfigure();
+    this.sendJson({ type: 'condition_ack', settings });
+    return settings;
+  }
+
+  /**
+   * The code rules for a sense-making decision:
+   *   - the nonverbal disclosure policy turns any decision about a personal disclosure (a raise, update,
+   *     replace or pass) into a nod, as it was tested;
+   *   - the timing gate keeps the hand down within min_gap_s of the end of Kairos's last contribution, and
+   *     while one labelled speaker has held the floor for more than ~30 s (gates.ts).
+   * Each sends a `gate` event with what sense-making had decided. Also notes disclosures, for a call-on
+   * that follows one.
+   */
+  private applyConditionRules(result: SenseMakingResult, utt: Utterance): {
+    result: SenseMakingResult;
+    rule: GateRule | null;
+    heldBack: SenseMakingResult['action'] | null;
+  } {
+    const settings = this.state.settings;
+    const policy = settings.disclosure_policy === 'nonverbal';
+    if (policy && result.disclosure) {
+      // The disclosure itself: the newest line the decision names, or the newest line.
+      const trigger = buildTriggerRef(result.triggerIndices, buildNumberedTranscript(this.state, utt, 90).mapping, utt);
+      this.lastDisclosure = { utteranceId: trigger.utteranceIds[trigger.utteranceIds.length - 1] ?? utt.id, at: Date.now() };
+      if (result.action !== 'acknowledge') {
+        this.sendGate('disclosure', {
+          action: result.action,
+          utterance_id: utt.id,
+          triggers: trigger.utteranceIds,
+          hook: result.hook,
+          angle: result.angle,
+        });
+        return {
+          result: { ...result, action: 'acknowledge', reason: `disclosure policy: ${result.reason}` },
+          rule: 'disclosure',
+          heldBack: result.action,
+        };
+      }
+    }
+    const effect = moveEffect(result.action, Boolean(this.state.thread));
+    if (settings.timing_gate && effect === 'raise') {
+      const block = timingGate({
+        now: Date.now(),
+        lastContributionEnd: this.contributionClock.endMs,
+        minGapS: settings.min_gap_s,
+        floor: currentFloor(this.state.utterances),
+      });
+      if (block) {
+        // Sense-making hears about the held-back thought, so it can raise it again once the gate opens.
+        this.state.heldRaise = { hook: result.hook, angle: result.angle, rule: block.rule, at: Date.now() };
+        this.sendGate(block.rule, { ...block.detail, action: result.action, utterance_id: utt.id, hook: result.hook });
+        return {
+          result: { ...result, action: 'pass', reason: `held back by the ${block.rule} rule: ${result.reason}` },
+          rule: block.rule,
+          heldBack: result.action,
+        };
+      }
+    }
+    if (effect === 'raise' || effect === 'replace') this.state.heldRaise = null;
+    return { result, rule: null, heldBack: null };
+  }
+
+  /** Tell the client a code rule held a move back (informational; evaluation runs keep it too). */
+  private sendGate(rule: GateRule, detail: Record<string, unknown>): void {
+    this.gated[rule] += 1;
+    console.log(`[WS] gate ${rule}: ${JSON.stringify(detail)}`);
+    this.sendJson({ type: 'gate', rule, detail });
+  }
+
+  /** Under the nonverbal disclosure policy: a personal disclosure from the last DISCLOSURE_RECENT_MS that
+   *  Kairos hasn't contributed after, which a call-on with no hand up answers with an invitation. */
+  private recentDisclosure(): Utterance | null {
+    if (this.state.settings.disclosure_policy !== 'nonverbal' || !this.lastDisclosure) return null;
+    if (Date.now() - this.lastDisclosure.at > DISCLOSURE_RECENT_MS) return null;
+    const id = this.lastDisclosure.utteranceId;
+    return this.state.utterances.find((u) => u.id === id) ?? null;
+  }
+
+  /** The thought behind an invitation to say more about a personal disclosure (the invite move). */
+  private inviteThread(story: Utterance): Thread {
+    console.log(`[WS] call_on soon after a personal disclosure (${story.id}): inviting, not testing`);
+    this.eval.event('_eval.invite', { utterance: story.id });
+    return {
+      hook: 'the personal experience someone just shared',
+      angle: 'invite',
+      preview: this.previewFromUtterance(story),
+      basedOnTranscriptMs: Date.now() - this.state.startedAt,
+      trigger: buildTriggerRef([], [story], story),
+    };
+  }
+
+  /** Kairos starts saying a contribution: the timing gate's gap runs from its end, and a held-back
+   *  raise or a disclosure waiting for an invitation is over. */
+  private noteContribution(text: string): void {
+    // It goes out in the next agent_utterance, so it gets the next line number.
+    this.contributionClock.spoke(this.linesSent + 1, wordCount(text));
+    this.state.heldRaise = null;
+    this.lastDisclosure = null;
+  }
+
+  /** What GET /api/session shows about this session. */
+  describe(): SessionDescription {
+    const settings = this.state.settings;
+    return {
+      session_id: this.id,
+      client: this.client,
+      state: this.state.state,
+      elapsed_minutes: Math.round(((Date.now() - this.state.startedAt) / 60000) * 10) / 10,
+      has_thread: Boolean(this.state.thread),
+      has_draft: Boolean(this.state.currentDraft),
+      muted: this.state.muted,
+      utterance_count: this.state.utterances.filter((u) => u.source !== 'kairos').length,
+      recording_run: this.eval.runId,
+      body: this.state.condition.body,
+      voice: this.state.condition.voice,
+      settings,
+      raise_threshold_now: this.state.drift.raiseThreshold ?? settings.raise_threshold,
+      balance: this.state.balance.snapshot(),
+      acknowledged: this.acknowledged,
+      gated: { ...this.gated },
+    };
   }
 
   private cancelDrafting(): void {
@@ -724,7 +955,10 @@ export class WsSession {
     const coldTrigger = lastHuman
       ? buildTriggerRef([], [lastHuman], lastHuman)
       : undefined;
-    const coldThread: Thread = {
+    // Under the nonverbal disclosure policy, a call-on soon after a personal disclosure gets an
+    // invitation to say more (the invite move), not a test, and no filler ("Good question.") first.
+    const story = this.recentDisclosure();
+    const coldThread: Thread = story ? this.inviteThread(story) : {
       hook: 'general thoughts on the current discussion',
       angle: 'surface',
       preview: 'general thoughts',
@@ -732,7 +966,7 @@ export class WsSession {
       trigger: coldTrigger,
     };
     const sink = this.speakSink();
-    const fillerTask = playFiller(sink).catch((err) =>
+    const fillerTask = (story ? Promise.resolve() : playFiller(sink, this.state.settings.language)).catch((err) =>
       console.warn('[WS] filler playback error:', err),
     );
     let draftedText: string;
@@ -843,7 +1077,8 @@ export class WsSession {
     kind: 'provocation' | 'answer' = 'provocation',
     signal: AbortSignal = this.sessionAbort.signal,
   ): Promise<void> {
-    const trimmed = text.trim();
+    // A fixed line (a fallback without a model) in the session's language.
+    const trimmed = localizeFixedLine(text.trim(), this.state.settings.language);
     if (!trimmed) return;
     if (signal.aborted) return;
     this.setState('speaking');
@@ -861,6 +1096,7 @@ export class WsSession {
     this.state.appendSpokenHook(trimmed, Date.now(), kind);
     this.recordContribution(trimmed, attribution);
     this.lastLine = { text: trimmed, attribution };
+    if (kind === 'provocation') this.noteContribution(trimmed);
     this.eval.event('_eval.line', {
       kind,
       text: trimmed,
@@ -880,7 +1116,7 @@ export class WsSession {
    */
   private async repeatLastLine(source: 'button' | 'wake_word'): Promise<void> {
     const last = this.lastLine;
-    const text = last?.text ?? "I haven't said anything yet.";
+    const text = last?.text ?? localizeFixedLine("I haven't said anything yet.", this.state.settings.language);
     console.log(`[WS] repeating the last line (${source}): ${text.slice(0, 80)}`);
     const now = Date.now() - this.state.startedAt;
     this.state.appendUtterance({
@@ -931,10 +1167,10 @@ export class WsSession {
     }));
     // The starting point for drift bumps is whichever is highest:
     //   1) the session's existing drift override
-    //   2) the env-tuned baseline (KAIROS_RAISE_THRESHOLD)
+    //   2) the baseline: the session's raise_threshold setting, else KAIROS_RAISE_THRESHOLD
     //   3) the hard floor
     // This keeps the auditor consistent with the gate in sensemaking.ts.
-    const baseline = Math.max(resolveBaseRaiseThreshold(), RAISE_THRESHOLD_FLOOR);
+    const baseline = Math.max(this.state.settings.raise_threshold, RAISE_THRESHOLD_FLOOR);
     const current = this.state.drift.raiseThreshold ?? baseline;
     const report = auditRecentContributions(contribs, current);
     this.state.drift.auditCount += 1;
@@ -999,6 +1235,16 @@ export class WsSession {
   }
 }
 
+/** Open sessions, oldest first, for GET /api/session. */
+const liveSessions = new Set<WsSession>();
+let sessionsOpened = 0;
+
+/** For GET /api/session: every open session (the newest last), and the condition settings a new
+ *  session gets (the server's KAIROS_* defaults). */
+export function liveSessionOverview(): { sessions: SessionDescription[]; defaults: ConditionSettings } {
+  return { sessions: [...liveSessions].map((s) => s.describe()), defaults: conditionDefaults() };
+}
+
 export function attachWsAudio(httpServer: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
 
@@ -1025,6 +1271,7 @@ export function attachWsAudio(httpServer: HttpServer): WebSocketServer {
     const promptVersion: 'v1' | 'v2' = pvRaw === 'v1' ? 'v1' : 'v2';
 
     const session = new WsSession(ws, { voiceId, promptVersion });
+    liveSessions.add(session);
     console.log(`[WS] connection opened (voice=${voiceId ?? '(default)'}, prompt=${promptVersion})`);
 
     ws.on('message', (data: RawData, isBinary: boolean) => {
@@ -1047,6 +1294,7 @@ export function attachWsAudio(httpServer: HttpServer): WebSocketServer {
     });
 
     ws.on('close', () => {
+      liveSessions.delete(session);
       console.log('[WS] connection closed');
       session.onClose().catch((err) => console.error('[WS] cleanup error:', err));
     });

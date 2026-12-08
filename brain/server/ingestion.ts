@@ -8,7 +8,7 @@
  * Mirrors `an earlier prototype:backend/ingestion.py`.
  */
 
-import { StreamingClient } from './assemblyaiV3.js';
+import { StreamingClient, resolveAsrConfig, type AsrConfig } from './assemblyaiV3.js';
 import { courseReadingNames } from './rag.js';
 import type { Utterance } from './state.js';
 
@@ -55,11 +55,20 @@ export interface IngestionOptions {
    *  finalizes. We deliberately do not snapshot the label at start: the
    *  prof can change it mid-utterance and the latest value wins. */
   resolveSpeaker: () => string;
+  /** The language the session speaks (BCP-47), so speech recognition can use a model that hears it
+   *  (resolveAsrConfig). English when not given. */
+  language?: () => string | null;
 }
 
 export class IngestionService {
   private client: StreamingClient | null = null;
   private startedAt = 0;
+  private sampleRate = 0;
+  /** The model and languages the stream was opened with. */
+  private asr: AsrConfig | null = null;
+  private connecting: Promise<void> | null = null;
+  private reopening: Promise<void> = Promise.resolve();
+  private stopped = false;
 
   constructor(
     private readonly apiKey: string | null,
@@ -73,13 +82,51 @@ export class IngestionService {
       return;
     }
     this.startedAt = Date.now();
-    const keyterms = transcriptionKeyterms();
-    console.log(`[Ingestion] ${keyterms.length} key terms: ${keyterms.join(', ')}`);
+    this.sampleRate = sampleRate;
+    await this.open();
+  }
 
-    this.client = new StreamingClient({
+  /**
+   * Reopen the stream if the session's language now calls for another speech model or other languages.
+   * A `condition` message that sets the language usually comes just after `start`, so a stream still
+   * connecting is let finish first.
+   */
+  reconfigure(): Promise<void> {
+    this.reopening = this.reopening
+      .then(() => this.reopenIfChanged())
+      .catch((err) => console.error('[Ingestion] could not switch speech recognition:', err));
+    return this.reopening;
+  }
+
+  private async reopenIfChanged(): Promise<void> {
+    if (!this.apiKey || !this.sampleRate || this.stopped) return;
+    const next = resolveAsrConfig(this.opts.language?.() ?? null);
+    const now = this.asr;
+    if (now && now.speechModel === next.speechModel && now.languageCodes.join() === next.languageCodes.join()) return;
+    await this.connecting?.catch(() => undefined);
+    if (this.stopped) return;
+    const old = this.client;
+    this.client = null;
+    await old?.close();
+    await this.open();
+  }
+
+  private async open(): Promise<void> {
+    if (!this.apiKey) return;
+    const asr = resolveAsrConfig(this.opts.language?.() ?? null);
+    this.asr = asr;
+    const keyterms = transcriptionKeyterms();
+    console.log(
+      `[Ingestion] ${asr.speechModel}${asr.languageCodes.length ? ` (${asr.languageCodes.join(', ')})` : ''}, ` +
+      `${keyterms.length} key terms: ${keyterms.join(', ')}`,
+    );
+
+    const client = new StreamingClient({
       apiKey: this.apiKey,
-      sampleRate,
+      sampleRate: this.sampleRate,
       keyterms,
+      speechModel: asr.speechModel,
+      languageCodes: asr.languageCodes,
       onData: (r) => {
         if (!r.isFinal) return;
         const text = r.text.trim();
@@ -101,8 +148,11 @@ export class IngestionService {
         console.error('[Ingestion] AAI error:', msg);
       },
     });
-
-    await this.client.connect();
+    this.client = client;
+    this.connecting = client.connect();
+    await this.connecting;
+    // Stopped while connecting: don't leave the new stream open.
+    if (this.stopped || this.client !== client) await client.close();
   }
 
   pushAudio(pcm: Buffer | Uint8Array | Int16Array): void {
@@ -119,6 +169,7 @@ export class IngestionService {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     if (this.client) {
       await this.client.close();
       this.client = null;

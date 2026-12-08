@@ -16,6 +16,9 @@ import { sensemakingUser, buildSensemakingSystem, resolveCourseContext } from '.
 import { FAST_MODEL, replyOptions } from './models.js';
 import type { SessionState, SenseMakingResult, TriggerRef, Utterance } from './state.js';
 
+// Per-session condition settings (docs/conditions.md).
+import { heldThreadNote, senseOptionsFor } from './prompts.js';
+
 /** Build a numbered transcript window for the sense-making prompt and
  *  return the parallel index→utterance map so the caller can resolve
  *  trigger indices back to ids/speakers.
@@ -160,17 +163,19 @@ export class SenseMakingService {
       ? `Hook: ${this.state.thread.hook}\nAngle: ${this.state.thread.angle}${
           this.state.thread.sourcePassage ? `\nSource passage: ${this.state.thread.sourcePassage}` : ''
         }`
-      : 'None';
+      : (heldThreadNote(this.state.heldRaise) ?? 'None');
 
+    const settings = this.state.settings;
     const userMessage = sensemakingUser({
       recent_transcript: transcriptText,
       current_thread_description: threadDesc,
       recent_kairos_contributions: this.state.recentKairosContributions(3),
       readings_text: this.readingsText(),
       rag_context: ragContext,
+      speaker_balance: settings.balance ? this.state.balance.line() ?? undefined : undefined,
     });
 
-    const systemPrompt = buildSensemakingSystem(resolveCourseContext());
+    const systemPrompt = buildSensemakingSystem(resolveCourseContext(), senseOptionsFor(settings));
     const reqOpts = this.sessionSignal ? { signal: this.sessionSignal } : undefined;
     try {
       const response = await this.anthropic.messages.create(
@@ -224,14 +229,14 @@ export class SenseMakingService {
    * / replace but its self-reported confidence is below the threshold,
    * downgrade to pass and annotate the reason.
    *
-   * Threshold precedence: session-scoped drift override > KAIROS_RAISE_THRESHOLD
-   * env > 0.65 default. The session drift override is bumped up by the
-   * persona-drift auditor when it detects jargon/length creep or falling
-   * question-rate.
+   * Threshold precedence: session-scoped drift override > the session's
+   * raise_threshold setting > KAIROS_RAISE_THRESHOLD env > 0.65 default. The
+   * session drift override is bumped up by the persona-drift auditor when it
+   * detects jargon/length creep or falling question-rate. A nod isn't gated.
    */
   private gate(r: SenseMakingResult): SenseMakingResult {
-    if (r.action === 'pass') return r;
-    const threshold = this.state.drift.raiseThreshold ?? resolveBaseRaiseThreshold();
+    if (r.action === 'pass' || r.action === 'acknowledge') return r;
+    const threshold = this.state.drift.raiseThreshold ?? this.state.settings.raise_threshold;
     if (r.confidence >= threshold) return { ...r, threshold };
     return {
       action: 'pass',
@@ -250,8 +255,11 @@ export class SenseMakingService {
     try {
       const data = JSON.parse(text) as Record<string, unknown>;
       const actionRaw = String(data.action ?? 'pass');
+      // A nod only when the session offers it (the acknowledge setting); otherwise it's a pass.
       const action: SenseMakingResult['action'] =
-        actionRaw === 'raise' || actionRaw === 'update' || actionRaw === 'replace' ? actionRaw : 'pass';
+        actionRaw === 'raise' || actionRaw === 'update' || actionRaw === 'replace' ? actionRaw
+          : actionRaw === 'acknowledge' && this.state.settings.acknowledge ? 'acknowledge'
+          : 'pass';
       const confidenceRaw = Number(data.confidence ?? 0);
       const confidence = Number.isFinite(confidenceRaw)
         ? Math.min(1, Math.max(0, confidenceRaw))
@@ -271,9 +279,22 @@ export class SenseMakingService {
         confidence,
         reason: String(data.reason ?? '').trim(),
         triggerIndices,
+        // Asked for only under the disclosure policy (DISCLOSURE POLICY in prompts.ts).
+        disclosure: data.disclosure === true || data.disclosure === 'true',
       };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A decision written as the model writes one (the JSON the sense-making prompt asks for), read and
+   * confidence-gated like the model's. The `_inject_decision` test hook uses it, so a brain without an
+   * API key can be driven through raises, nods and the condition rules.
+   */
+  decideFrom(raw: string): SenseMakingResult {
+    const parsed = this.parse(stripCodeFence(raw));
+    if (parsed) return this.gate(parsed);
+    return { action: 'pass', hook: '', angle: '', sourcePassage: '', confidence: 0, reason: 'injected decision is not JSON', triggerIndices: [] };
   }
 }

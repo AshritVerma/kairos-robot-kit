@@ -43,6 +43,9 @@ export interface RunSummary {
   updates: number;
   gated: number;
   nearMisses: number;
+  /** Silent nods, and moves held back by each condition rule (docs/conditions.md). */
+  acknowledged: number;
+  heldBack: Map<string, number>;
   dropped: number;
   calls: Map<string, number>;
   critiqued: number;
@@ -74,6 +77,8 @@ export function summarizeRun(run: string): RunSummary {
     updates: 0,
     gated: 0,
     nearMisses: 0,
+    acknowledged: 0,
+    heldBack: new Map(),
     dropped: 0,
     calls: new Map(),
     critiqued: 0,
@@ -120,6 +125,8 @@ export function summarizeRun(run: string): RunSummary {
         continue;
       }
       s.decisions += 1;
+      if (m.action === 'acknowledge') s.acknowledged += 1;
+      if (typeof m.blocked_by === 'string') s.heldBack.set(m.blocked_by, (s.heldBack.get(m.blocked_by) ?? 0) + 1);
       if (m.action === 'raise' || m.action === 'replace') s.raises += 1;
       if (m.action === 'update') s.updates += 1;
       if (m.gated_from) {
@@ -219,6 +226,16 @@ function flatten(obj: Record<string, unknown> | undefined, prefix = ''): Record<
   return flat;
 }
 
+/** Rows for silent nods and the moves each condition rule held back, when either run had any. */
+function conditionRuleRows(a: RunSummary, b: RunSummary): [string, number, number][] {
+  const rows: [string, number, number][] = [];
+  if (a.acknowledged || b.acknowledged) rows.push(['  silent nods (acknowledge)', a.acknowledged, b.acknowledged]);
+  for (const rule of [...new Set([...a.heldBack.keys(), ...b.heldBack.keys()])].sort()) {
+    rows.push([`  held back by the ${rule} rule`, a.heldBack.get(rule) ?? 0, b.heldBack.get(rule) ?? 0]);
+  }
+  return rows;
+}
+
 /** A plain-text report of two runs: counts side by side, then every line Kairos said. */
 export function compareRuns(runA: string, runB: string): string {
   const a = summarizeRun(runA);
@@ -234,6 +251,7 @@ export function compareRuns(runA: string, runB: string): string {
     ['  thoughts updated', a.updates, b.updates],
     ['  turned down by the threshold', a.gated, b.gated],
     [`  near misses (within ${NEAR_MISS})`, a.nearMisses, b.nearMisses],
+    ...conditionRuleRows(a, b),
     ['  hands dropped, never called on', a.dropped, b.dropped],
     ['Call-ons', total(a.calls), total(b.calls)],
   ];
