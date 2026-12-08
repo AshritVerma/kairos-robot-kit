@@ -2,7 +2,7 @@
 # Tests for the evaluation harness; none needs an API key.
 #   eval/test.sh          unit tests, then an end-to-end run against a keyless brain
 #   eval/test.sh --unit   unit tests only
-# The unit tests start stand-in servers on ports 8866-8869; the end-to-end run
+# The unit tests start stand-in servers on ports 8865-8869; the end-to-end run
 # starts one keyless brain on BASE_PORT (default 8850), plays scenes S04 and S14
 # under condition F at ten times speaking pace, scores them and checks the output.
 set -euo pipefail

@@ -64,6 +64,7 @@ import { courseReadingNames } from './rag.js';
 import { FAST_MODEL, SPEECH_MODEL } from './models.js';
 import { MAX_WORDS, type AboutSession } from './prompts.js';
 import { SessionRecorder } from './evalRecorder.js';
+import { refusal, refuseUpgrade } from './access.js';
 import {
   auditRecentContributions,
   AUDIT_INTERVAL,
@@ -100,7 +101,9 @@ function shortString(value: unknown, max = 40): string | null {
 }
 
 /** KAIROS_* settings that don't change what Kairos does, left out of a run's settings. */
-const NOT_BEHAVIOR_ENV = new Set(['KAIROS_EVAL_DIR', 'KAIROS_EVAL_IDLE_MIN', 'KAIROS_HOST', 'KAIROS_ALLOW_INJECT']);
+const NOT_BEHAVIOR_ENV = new Set([
+  'KAIROS_EVAL_DIR', 'KAIROS_EVAL_IDLE_MIN', 'KAIROS_HOST', 'KAIROS_ALLOWED_ORIGINS', 'KAIROS_ALLOW_INJECT',
+]);
 
 /** Under the nonverbal disclosure policy, a call-on this soon after a personal disclosure gets an
  *  invitation to say more rather than a test (docs/conditions.md). */
@@ -1314,6 +1317,13 @@ export function attachWsAudio(httpServer: HttpServer): WebSocketServer {
       // Not our route — let other upgrade handlers (if any) deal with it.
       // None registered today, so we can safely close.
       socket.destroy();
+      return;
+    }
+    // Another website's page, or a client without the token when one is set (access.ts).
+    const no = refusal(req.headers, url.searchParams.get('token'));
+    if (no) {
+      console.warn(`[WS] refused a connection (${no.status}): ${no.status === 401 ? 'no token' : `origin ${req.headers.origin}`}`);
+      refuseUpgrade(socket, no);
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

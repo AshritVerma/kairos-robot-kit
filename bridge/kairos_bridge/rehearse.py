@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -282,10 +283,12 @@ def course_context_url(brain_url: str) -> str:
     return f"{scheme}://{u.netloc}/api/session/context"
 
 
-def _http_json(url: str, body: Optional[dict] = None) -> dict:
+def _http_json(url: str, body: Optional[dict] = None, token: Optional[str] = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
-                                 headers={"content-type": "application/json"})
+    headers = {"content-type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET", headers=headers)
     with urllib.request.urlopen(req, timeout=5) as r:  # noqa: S310 - the brain's own address
         return json.loads(r.read().decode() or "{}")
 
@@ -297,11 +300,13 @@ class Rehearsal:
                  recording_notice: Optional[str] = None, call_on_after: float = 3.0, gap_s: float = 1.0,
                  pace: float = 1.0, wait_for_kairos: bool = True, quiet_s: float = 10.0, tail_s: float = 60.0,
                  connect_s: float = 20.0, send_context: bool = True, keep_audio: bool = False,
-                 on_bridge=None, out: Optional[Callable[[str], None]] = None):
+                 on_bridge=None, out: Optional[Callable[[str], None]] = None, token: Optional[str] = None):
         """`synth(text, speaker_number)` returns 16 kHz 16-bit PCM for a line (default: SystemSpeech).
         `pace` scales every wait (0.2 plays five times faster; for tests with a local recognizer).
-        `on_bridge`: an async function called with the Bridge once it exists (a phone remote, say)."""
+        `on_bridge`: an async function called with the Bridge once it exists (a phone remote, say).
+        `token`: the brain's KAIROS_TOKEN, if it has one (default: this computer's KAIROS_TOKEN)."""
         self.script, self.brain_url = script, brain_url
+        self.token = (token if token is not None else os.environ.get("KAIROS_TOKEN", "")).strip() or None
         self.synth = synth
         self.voice, self.recognizer, self.vad, self.voices = voice, recognizer, vad, voices
         self.settings, self.record, self.recording_notice = settings or {}, record, recording_notice
@@ -417,8 +422,8 @@ class Rehearsal:
             return None
         url = course_context_url(self.brain_url)
         try:
-            before = _http_json(url)
-            _http_json(url, {"course_context": self.script.context})
+            before = _http_json(url, token=self.token)
+            _http_json(url, {"course_context": self.script.context}, self.token)
         except (OSError, urllib.error.URLError, ValueError) as e:
             self.out(f"[rehearse] couldn't give the brain the script's context ({e}); going on without it")
             return None
@@ -430,7 +435,7 @@ class Rehearsal:
             return
         previous = before.get("course_context", "") if before.get("override_active") else ""
         try:
-            _http_json(course_context_url(self.brain_url), {"course_context": previous})
+            _http_json(course_context_url(self.brain_url), {"course_context": previous}, self.token)
         except (OSError, urllib.error.URLError, ValueError) as e:
             self.out(f"[rehearse] couldn't put the brain's course context back ({e})")
 
@@ -444,7 +449,7 @@ class Rehearsal:
         context_before = await asyncio.to_thread(self._set_context)
         self.bridge = Bridge(self.body, self.brain_url, voice=self.voice, mic=self._mic, record=self.record,
                              log=self._log, settings=self.settings, recognizer=self.recognizer, voices=self.voices,
-                             vad=self.vad, recording_notice=self.recording_notice)
+                             vad=self.vad, recording_notice=self.recording_notice, token=self.token)
         self.bridge.on_message = self._on_message
         if self.on_bridge is not None:
             await self.on_bridge(self.bridge)
@@ -595,7 +600,7 @@ async def main(args: argparse.Namespace) -> int:
                           recording_notice=options["recording_notice"], call_on_after=args.call_on_after,
                           gap_s=args.gap, wait_for_kairos=not args.no_wait, quiet_s=args.quiet,
                           tail_s=args.tail, send_context=not args.no_context, keep_audio=bool(args.save_audio),
-                          on_bridge=features.start)
+                          on_bridge=features.start, token=options["token"])
     print(f"[rehearse] speaking {sum(1 for t in script.turns if t.text)} lines with this computer's voice…")
     try:
         await asyncio.to_thread(rehearsal.prepare)

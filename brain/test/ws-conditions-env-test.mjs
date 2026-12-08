@@ -53,6 +53,8 @@ for (const k of Object.keys(env)) if (k.startsWith('KAIROS_')) delete env[k];
 Object.assign(env, {
   PORT: String(BRAIN_PORT),
   KAIROS_HOST: '127.0.0.1',
+  KAIROS_TOKEN: '',
+  KAIROS_ALLOWED_ORIGINS: '',
   KAIROS_ALLOW_INJECT: '1',
   DATA_DIR: dataDir,
   ANTHROPIC_API_KEY: '',

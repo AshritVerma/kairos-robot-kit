@@ -33,6 +33,10 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
                    help="tell Kairos how much each anonymous voice has spoken, so it can favour quieter ones")
     g.add_argument("--friction-moves", action="store_true", help="allow Kairos's experimental friction moves")
 
+    g = p.add_argument_group("the brain")
+    g.add_argument("--brain-token", metavar="TOKEN",
+                   help="the brain's token, if it has one (default: KAIROS_TOKEN on this computer)")
+
     g = p.add_argument_group("phone remote")
     g.add_argument("--remote", type=int, metavar="PORT", help="serve a phone remote for the facilitator on PORT")
     g.add_argument("--remote-host", default="0.0.0.0",
@@ -131,7 +135,7 @@ class Features:
     def bridge_options(self) -> dict:
         notice: Optional[str] = None if self.args.no_recording_notice else self.args.recording_notice
         return {"settings": self.settings, "recognizer": self.recognizer, "voices": self.voices, "vad": self.vad,
-                "recording_notice": notice}
+                "recording_notice": notice, "token": getattr(self.args, "brain_token", None)}
 
     async def prepare(self) -> None:
         """Load the speech model before the session, so a missing model shows up at once."""

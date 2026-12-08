@@ -21,7 +21,9 @@ npm run build
 npm start                 # http://127.0.0.1:8787, WebSocket at /ws/audio
 ```
 
-`npm run dev` runs from source and restarts on changes. `docker build -t kairos-brain . && docker run --env-file .env -p 8787:8787 kairos-brain` runs it in a container.
+`npm run dev` runs from source and restarts on changes. `docker build -t kairos-brain . && docker run --env-file .env -p 127.0.0.1:8787:8787 kairos-brain` runs it in a container.
+
+Only this computer can reach it unless you set `KAIROS_HOST=0.0.0.0`; set `KAIROS_TOKEN` with it, and clients then send that token ([../docs/setup.md](../docs/setup.md#who-can-reach-the-brain)).
 
 Without any keys the server still starts: it hears nothing and answers with a fallback line, which is enough to test a body end to end (set `KAIROS_ALLOW_INJECT=1` to type lines into the transcript).
 
@@ -41,6 +43,8 @@ Without any keys the server still starts: it hears nothing and answers with a fa
 | `GET /api/session/drift-config` | The raise threshold and the auditor's settings |
 | `GET /api/readings`, `POST /api/readings/upload`, `DELETE /api/readings/:id` | Manage readings |
 | `GET /api/rag/status`, `GET /api/rag/sources`, `POST /api/rag/ingest`, `POST /api/rag/delete-source` | The passage index |
+
+Every endpoint but `/api/health` needs the token when `KAIROS_TOKEN` is set (`Authorization: Bearer ...`, or `?token=...`), and none answers a page from another website (`server/access.ts`).
 
 Older REST endpoints from the web prototype stay off unless `KAIROS_ENABLE_LEGACY_REST=1`.
 

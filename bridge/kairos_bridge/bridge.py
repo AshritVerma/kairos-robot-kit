@@ -26,6 +26,7 @@ import os
 import re
 import time
 from typing import Awaitable, Callable, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import websockets
 
@@ -44,6 +45,23 @@ QUOTE_MARKUP_RE = re.compile(r"<<q\b[^>]*>>|<</q>>", re.IGNORECASE)
 
 def wake_word_re(name_alts: str = NAME_ALTS) -> re.Pattern:
     return re.compile(rf"^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:{name_alts})\b", re.IGNORECASE)
+
+
+def with_token(url: str, token: Optional[str]) -> str:
+    """`url` with `token=...` added to its query, unless it has none to add or already carries one."""
+    if not token:
+        return url
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if any(key == "token" for key, _ in query):
+        return url
+    return urlunsplit(parts._replace(query=urlencode([*query, ("token", token)])))
+
+
+def refused_status(error: Exception) -> Optional[int]:
+    """The HTTP status a brain answered with instead of opening the session, if it did."""
+    response = getattr(error, "response", None)
+    return getattr(response, "status_code", None) or getattr(error, "status_code", None)
 
 
 def clean_for_speech(text: str) -> str:
@@ -81,6 +99,7 @@ class Bridge:
         voices=None,
         vad=None,
         recording_notice: Optional[str] = RECORDING_NOTICE,
+        token: Optional[str] = None,
     ):
         """`voice`: an AgentVoice to speak in Kairos's synthesized voice through
         `body.play` (None: the body's own voice). `mic`: an async iterator factory
@@ -95,9 +114,12 @@ class Bridge:
         speaking ("Voice 1", ...) and sends `set_speaker` when it changes.
         `vad`: the voice-activity detector for both (vad.EnergyVad by default).
         `recording_notice`: said once when the brain starts recording a run
-        (None or "" to stay silent); the body's `show_recording` is called either way."""
+        (None or "" to stay silent); the body's `show_recording` is called either way.
+        `token`: the brain's KAIROS_TOKEN, if it has one (default: this computer's
+        KAIROS_TOKEN). It is sent with the connection and kept out of the log."""
         self.body = body
         self.brain_url = brain_url
+        self.token = (token if token is not None else os.environ.get("KAIROS_TOKEN", "")).strip() or None
         self.voice = voice if (voice is not None and body.can_play_audio) else None
         self.mic_source = mic
         self.record = record
@@ -272,8 +294,10 @@ class Bridge:
         while self.session_wanted:
             self.session_state = "reconnecting" if reached else "connecting"
             self._changed()
+            message = ""
             try:
-                async with websockets.connect(self.brain_url, max_size=None, open_timeout=5) as ws:
+                async with websockets.connect(with_token(self.brain_url, self.token), max_size=None,
+                                              open_timeout=5) as ws:
                     await ws.send(json.dumps(self.start_message()))
                     await ws.send(json.dumps(self.condition()))
                     if self.listening is not None:
@@ -288,8 +312,20 @@ class Bridge:
                             await self._on_message(json.loads(raw))
                 message = "the brain closed the session; starting a new one"
             except (OSError, websockets.exceptions.WebSocketException) as e:
-                message = (f"lost the brain ({type(e).__name__}); reconnecting" if reached else
-                           f"can't reach the brain at {self.brain_url} ({type(e).__name__}); is it running?")
+                status = refused_status(e)
+                if status == 401:
+                    # A wrong or missing token won't come right by trying again.
+                    self.session_wanted = False
+                    self.session_state = "stopped"
+                    self._changed()
+                    self.log(f"[kairos] the brain at {self.brain_url} needs its token: "
+                             + ("the one given isn't it" if self.token else "pass --brain-token, or set KAIROS_TOKEN here")
+                             + " (the brain's KAIROS_TOKEN). Not retrying.")
+                elif status:
+                    message = f"the brain at {self.brain_url} refused the session (HTTP {status}); trying again"
+                else:
+                    message = (f"lost the brain ({type(e).__name__}); reconnecting" if reached else
+                               f"can't reach the brain at {self.brain_url} ({type(e).__name__}); is it running?")
             finally:
                 self.ws = None
             self.hand_raised = self.answering = False

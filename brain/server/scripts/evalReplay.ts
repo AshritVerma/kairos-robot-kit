@@ -149,6 +149,8 @@ async function startKairos(env: Record<string, string>): Promise<{ url: string; 
       ...process.env,
       PORT: String(port),
       KAIROS_HOST: '127.0.0.1',
+      KAIROS_TOKEN: '',
+      KAIROS_ALLOWED_ORIGINS: '',
       KAIROS_ALLOW_INJECT: '1',
       ASSEMBLYAI_API_KEY: '',
       ELEVENLABS_API_KEY: '',

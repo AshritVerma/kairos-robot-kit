@@ -159,3 +159,21 @@ export function summary(xs) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+
+/** A brain started with KAIROS_TOKEN needs it from its clients: set KAIROS_TOKEN here too. */
+export function brainToken() {
+  return (process.env.KAIROS_TOKEN ?? '').trim() || null;
+}
+
+/** `url` with `token=...` in its query when a token is set and the address carries none. */
+export function withToken(url, token = brainToken()) {
+  if (!token) return url;
+  const u = new URL(url);
+  if (!u.searchParams.has('token')) u.searchParams.set('token', token);
+  return u.toString();
+}
+
+/** Headers for an HTTP call to the brain. */
+export function brainHeaders(extra = {}, token = brainToken()) {
+  return token ? { ...extra, authorization: `Bearer ${token}` } : { ...extra };
+}

@@ -95,7 +95,8 @@ class Conn {
 
 /**
  * Start the fake brain. opts: port (0 = any), evalDir, ackCondition (send condition_ack),
- * replyText, delays {sense, reply} in ms. Resolves to {port, url, close(), received, context}.
+ * replyText, delays {sense, reply} in ms, token (asked of every client, as a brain started
+ * with KAIROS_TOKEN does). Resolves to {port, url, close(), received, context}.
  */
 export async function startFakeBrain(opts = {}) {
   const received = [];
@@ -108,10 +109,20 @@ export async function startFakeBrain(opts = {}) {
     appendFileSync(path.join(opts.evalDir, runId, 'events.jsonl'), `${JSON.stringify({ t: Date.now() / 1000, run: runId, session, dir, type, msg })}\n`);
   };
 
+  const hasToken = (req) => !opts.token
+    || req.headers.authorization === `Bearer ${opts.token}`
+    || new URL(req.url, 'http://localhost').searchParams.get('token') === opts.token;
+
   const server = createServer((req, res) => {
     if (req.url === '/api/health') {
       res.setHeader('content-type', 'application/json');
       res.end('{"ok":true}');
+      return;
+    }
+    if (!hasToken(req)) {
+      res.statusCode = 401;
+      res.setHeader('content-type', 'application/json');
+      res.end('{"error":"this brain needs its token"}');
       return;
     }
     if (req.url === '/api/session/context' && req.method === 'POST') {
@@ -134,6 +145,10 @@ export async function startFakeBrain(opts = {}) {
 
   const sockets = new Set();
   server.on('upgrade', (req, socket) => {
+    if (!hasToken(req)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      return;
+    }
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}${GUID}`).digest('base64');

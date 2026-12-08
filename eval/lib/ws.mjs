@@ -2,7 +2,11 @@
 // the `ws` package from brain/node_modules on older Node versions.
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { REPO_DIR } from './common.mjs';
+import { REPO_DIR, brainToken, withToken } from './common.mjs';
+
+// A refused connection looks the same as a brain that isn't there, so the message says what to try.
+const tokenHint = () => (brainToken() ? ' (is it running, and is KAIROS_TOKEN the brain\'s?)'
+  : ' (is it running? if it was started with KAIROS_TOKEN, set the same KAIROS_TOKEN here)');
 
 /**
  * Open a socket and resolve once it is open. The returned object has
@@ -10,7 +14,9 @@ import { REPO_DIR } from './common.mjs';
  * onMessage parsed as JSON (or as {type: '_unparsed', raw}); binary frames as
  * {type: '_binary', bytes}.
  */
-export async function connect(url, { timeoutMs = 10_000 } = {}) {
+export async function connect(address, { timeoutMs = 10_000 } = {}) {
+  // `address` is what messages show; `url` may also carry the brain's token (KAIROS_TOKEN).
+  const url = withToken(address);
   const handlers = { message: [], close: [], error: [] };
   const emit = (kind, arg) => handlers[kind].forEach((fn) => fn(arg));
   const parse = (data) => {
@@ -32,7 +38,7 @@ export async function connect(url, { timeoutMs = 10_000 } = {}) {
     socket.binaryType = 'arraybuffer';
     opened = new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
-      socket.addEventListener('error', () => reject(new Error(`could not connect to ${url}`)), { once: true });
+      socket.addEventListener('error', () => reject(new Error(`could not connect to ${address}${tokenHint()}`)), { once: true });
     });
     socket.addEventListener('message', (ev) => emit('message', parse(ev.data)));
     socket.addEventListener('close', (ev) => emit('close', { code: ev.code }));
@@ -52,7 +58,7 @@ export async function connect(url, { timeoutMs = 10_000 } = {}) {
 
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out connecting to ${url}`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`timed out connecting to ${address}`)), timeoutMs);
   });
   try {
     await Promise.race([opened, timeout]);

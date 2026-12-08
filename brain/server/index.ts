@@ -12,6 +12,7 @@ import { ensureClassTextsIngested } from './classTexts.js';
 import { ensureClassTranscriptsIngested } from './classTranscripts.js';
 import { loadMomentsFromSeed, momentIndexStats } from './momentIndex.js';
 import { attachWsAudio, liveSessionOverview } from './wsAudio.js';
+import { describeAccess, guardApi, listenHost, originListed } from './access.js';
 import { generateFillerAudio } from './speaking.js';
 import { FAST_MODEL, GENERAL_MODEL, SPEECH_MODEL, replyOptions } from './models.js';
 import { createLlmClient, describeLlm, llmWarnings } from './llm.js';
@@ -40,7 +41,10 @@ const anthropicCheckModel = FAST_MODEL;
 const elevenLabsVoiceId = process.env.ELEVENLABS_VOICE_ID ?? 'EXAVITQu4vr4xnSDxMaL';
 const elevenLabsModelId = process.env.ELEVENLABS_MODEL_ID ?? 'eleven_turbo_v2_5';
 
-app.use(cors());
+// Other websites get CORS headers only when they are listed in KAIROS_ALLOWED_ORIGINS;
+// guardApi then refuses requests from sites that aren't, and asks for the token if one is set.
+app.use(cors({ origin: (origin, done) => done(null, originListed(origin)) }));
+app.use(guardApi);
 app.use(express.json({ limit: '50mb' }));
 
 // Anthropic's client, or one with the same shape for another provider (llm.ts).
@@ -1112,10 +1116,12 @@ attachWsAudio(httpServer);
 // Node in a container (process 1) would ignore the signal until it is killed.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(0));
 
-// KAIROS_HOST=127.0.0.1 keeps a local Kairos off the network; hosted deploys need the default.
-const host = process.env.KAIROS_HOST?.trim() || '0.0.0.0';
+// By default only this computer can reach the brain. KAIROS_HOST=0.0.0.0 opens it to the
+// network (the Dockerfile sets it, since a container's port is published from outside);
+// KAIROS_TOKEN then keeps it to clients that know the token (access.ts).
+const host = listenHost();
 httpServer.listen(port, host, async () => {
-  console.log(`Kairos server listening on port ${port}${host === '0.0.0.0' ? '' : ` (${host} only)`}`);
+  for (const line of describeAccess(port)) console.log(line);
   console.log(`[Models] ${describeLlm()} (fast ${FAST_MODEL}, speech ${SPEECH_MODEL}, general ${GENERAL_MODEL}); ${describeEmbeddings()}`);
   for (const warning of llmWarnings([FAST_MODEL, SPEECH_MODEL, GENERAL_MODEL])) console.warn(warning);
   // Restore the RAG index from last session

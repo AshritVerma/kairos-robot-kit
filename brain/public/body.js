@@ -36,6 +36,21 @@
     return raw !== null && raw.trim() !== '' && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
   };
   const WS_URL = params.get('ws') || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/audio`;
+  // The brain's token, if it has one (KAIROS_TOKEN): `token=...` in this page's address. It goes
+  // into the address the page connects to and is left out of what the page shows.
+  const TOKEN = params.get('token') || '';
+  const CONNECT_URL = (() => {
+    if (!TOKEN) return WS_URL;
+    try {
+      const u = new URL(WS_URL);
+      if (!u.searchParams.has('token')) u.searchParams.set('token', TOKEN);
+      return u.toString();
+    } catch {
+      return WS_URL;
+    }
+  })();
+  const TOKEN_HINT = TOKEN ? "Check the token in this page's address."
+    : "If the brain has a token, add token=… to this page's address.";
   const RECORD = flag('record');
   const LANGUAGE = params.get('lang') || params.get('language') || '';
   const VOICE_MODE = params.get('voice') === 'browser' ? 'browser' : 'auto';
@@ -104,7 +119,7 @@
     setSession(S.reached ? 'reconnecting' : 'connecting');
     let ws;
     try {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(CONNECT_URL);
     } catch (err) {
       note(`Can't open ${WS_URL}: ${err.message || err}`, true);
       retry();
@@ -136,7 +151,7 @@
       S.hand = S.answering = false;
       stopTalking();
       if (S.wanted) {
-        note(S.reached ? 'Lost the brain; reconnecting…' : `Can't reach the brain at ${WS_URL}; is it running?`, true);
+        note(S.reached ? 'Lost the brain; reconnecting…' : `Can't reach the brain at ${WS_URL}; is it running? ${TOKEN_HINT}`, true);
         retry();
       } else {
         setSession('stopped');

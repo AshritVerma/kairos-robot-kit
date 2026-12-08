@@ -7,6 +7,7 @@ stubbed to record what the page says.
 """
 
 import asyncio
+from urllib.parse import quote
 
 import numpy as np
 import pytest
@@ -191,3 +192,37 @@ async def test_browser_body_plays_kairos_voice_nods_and_shows_the_hand(brain, ch
         assert errors == []
     finally:
         await tap.stop()
+
+
+async def test_the_page_sends_the_brains_token_and_a_page_from_another_site_is_refused(brain, chrome, tmp_path):
+    """A brain with KAIROS_TOKEN: its own page gets in with `token=` in its address, not without it; and a
+    page served by another site (here, the first brain) is refused even when it has the token."""
+    token = "page token & more"
+    token_brain = KeylessBrain(PORT_BASE + 9, tmp_path, env={"KAIROS_TOKEN": token}).start()
+    errors: list[str] = []
+    try:
+        own = await page_with_stub(chrome, errors)
+        await own.goto(f"{token_brain.url}/?token={quote(token)}")
+        await own.click("#btn-session")
+        await own.wait_for_function("window.kairosBody.session === 'running'", timeout=10000)
+        assert token not in await own.inner_text("body")
+        await own.click("#btn-session")
+
+        bare = await page_with_stub(chrome, errors)
+        await bare.goto(f"{token_brain.url}/")
+        await bare.click("#btn-session")
+        await bare.wait_for_function("document.getElementById('note').textContent.includes('add token=')", timeout=10000)
+        assert await body(bare, "session") != "running"
+        await bare.click("#btn-session")
+
+        other_site = await page_with_stub(chrome, errors)
+        await other_site.goto(f"{brain.url}/?ws={quote(token_brain.ws_url)}&token={quote(token)}")
+        await other_site.click("#btn-session")
+        await other_site.wait_for_function(
+            "document.getElementById('note').textContent.includes('Check the token')", timeout=10000)
+        assert await body(other_site, "session") != "running"
+        await eventually(lambda: f"refused a connection (403): origin {brain.url}" in token_brain.log())
+        assert "refused a connection (401)" in token_brain.log() and token not in token_brain.log()
+        assert errors == []
+    finally:
+        token_brain.stop()

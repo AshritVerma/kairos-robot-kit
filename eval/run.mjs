@@ -26,13 +26,15 @@
 //   --brain-eval-dir DIR     the brain's KAIROS_EVAL_DIR, to copy its recorded decisions into the run
 //   --no-record         don't ask the brain to record the sessions
 //   --keep-context      leave the brain's course context alone (default: set it to the scenes' readings)
+//
+// A brain started with KAIROS_TOKEN needs the same KAIROS_TOKEN set here.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  DEFAULT_CONDITIONS, DEFAULT_SCENES, EVAL_DIR, REPO_DIR, conditionSettings, expandSceneList, lineDelayMs,
-  loadScenes, parseArgs, resolveCondition, sleep,
+  DEFAULT_CONDITIONS, DEFAULT_SCENES, EVAL_DIR, REPO_DIR, brainHeaders, conditionSettings, expandSceneList,
+  lineDelayMs, loadScenes, parseArgs, resolveCondition, sleep,
 } from './lib/common.mjs';
 import { isAgentLineType } from './lib/runs.mjs';
 import { connect } from './lib/ws.mjs';
@@ -99,9 +101,10 @@ async function setCourseContext(wsUrl, text) {
   const base = `${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}`;
   const res = await fetch(`${base}/api/session/context`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: brainHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ course_context: text }),
   });
+  if (res.status === 401) throw new Error('the brain asks for its token: set KAIROS_TOKEN to the brain\'s KAIROS_TOKEN');
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 

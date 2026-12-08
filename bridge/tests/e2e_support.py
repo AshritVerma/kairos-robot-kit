@@ -25,7 +25,9 @@ import websockets
 REPO = Path(__file__).resolve().parents[2]
 BRAIN_DIR = REPO / "brain"
 PORT_BASE = int(os.environ.get("KAIROS_TEST_PORT_BASE", "8840"))
-KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ASSEMBLYAI_API_KEY", "ELEVENLABS_API_KEY")
+# Blanked for the test brain, so a brain/.env on this computer can't fill them in.
+KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ASSEMBLYAI_API_KEY", "ELEVENLABS_API_KEY",
+        "KAIROS_TOKEN", "KAIROS_ALLOWED_ORIGINS")
 FALLBACK_LINE = "I had something to say, but I've lost the thread."  # the keyless brain's cold-draft line
 
 
@@ -46,8 +48,8 @@ def brain_unavailable() -> str | None:
 class KeylessBrain:
     """The real brain, with no API keys: it passes on every line and answers with a fallback line."""
 
-    def __init__(self, port: int, data_dir: Path):
-        self.port, self.data_dir = port, Path(data_dir)
+    def __init__(self, port: int, data_dir: Path, env: dict | None = None):
+        self.port, self.data_dir, self.extra_env = port, Path(data_dir), dict(env or {})
         self.log_path = self.data_dir / "brain.log"
         self.proc: subprocess.Popen | None = None
 
@@ -64,6 +66,7 @@ class KeylessBrain:
                "DATA_DIR": str(self.data_dir)}
         for key in KEYS:
             env[key] = ""
+        env.update(self.extra_env)
         self.log_file = open(self.log_path, "w")  # noqa: SIM115 - closed in stop()
         self.proc = subprocess.Popen(["node", "dist-server/index.js"], cwd=BRAIN_DIR, env=env,
                                      stdout=self.log_file, stderr=subprocess.STDOUT)

@@ -32,3 +32,9 @@ Everything is cleaned before it is written to a run, so these protections hold f
 | `ELEVENLABS_API_KEY` set | Kairos's own lines, to ElevenLabs, to turn into speech |
 
 Keys are sent only to their own service: the OpenAI key never goes to another server. When someone asks Kairos where their words go, it answers from the setup it is running with.
+
+## Who can reach the brain
+
+- **Only this computer, by default.** The brain listens on 127.0.0.1 unless you set `KAIROS_HOST` ([setup.md](setup.md#who-can-reach-the-brain)).
+- **No other website.** A page from another site, open in a browser on the same computer, is refused when it tries to start a session or call the brain.
+- **A token for the network.** When a bridge or a phone on another device has to connect, set `KAIROS_TOKEN`: sessions and the `/api` routes then need it. It is never written to a recorded run or to the log.

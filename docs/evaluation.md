@@ -47,6 +47,8 @@ To play scenes into a brain that is already running:
 node eval/run.mjs --port 8787 --condition E --label E_r1 --out eval/runs/mine [--only S07,S08] [--brain-eval-dir brain/data/eval-runs]
 ```
 
+If that brain was started with `KAIROS_TOKEN`, set the same `KAIROS_TOKEN` for the runner. The brains `run-all.sh` starts listen on this computer only and ask for none.
+
 What the runner does, per scene:
 
 1. Opens `/ws/audio` and sends `start` with `"eval": true` (the brain records the session), `"asr": "client"`, and `harness_scene` and `harness_nonce`, which the brain ignores but records, so the runner can find the session in the brain's own record afterwards. Later scenes pass `eval_run` to continue the same recorded run.
@@ -159,4 +161,4 @@ eval/test.sh          # unit tests, then an end-to-end run against a keyless bra
 eval/test.sh --unit   # unit tests only
 ```
 
-The unit tests (`node --test eval/test/*.test.mjs`) run the runner against a stand-in brain (`eval/test/fake-brain.mjs`, a minimal WebSocket server), the scorer on small invented runs in both formats, the judge against a stand-in for both APIs, and the simulated seminar against a stand-in room model and brain; they use ports 8866 to 8869. The end-to-end test builds the brain if needed, starts it without keys on `BASE_PORT` (default 8850) with `KAIROS_ALLOW_INJECT=1`, plays S04 and S14 under condition F at ten times speaking pace, scores them, and checks the shape of the run file and of `scores.json` (`eval/test/smoke-check.mjs`).
+The unit tests (`node --test eval/test/*.test.mjs`) run the runner against a stand-in brain (`eval/test/fake-brain.mjs`, a minimal WebSocket server), the scorer on small invented runs in both formats, the judge against a stand-in for both APIs, the simulated seminar against a stand-in room model and brain, and the runner against a stand-in brain that asks for a token; they use ports 8865 to 8869. The end-to-end test builds the brain if needed, starts it without keys on `BASE_PORT` (default 8850) with `KAIROS_ALLOW_INJECT=1`, plays S04 and S14 under condition F at ten times speaking pace, scores them, and checks the shape of the run file and of `scores.json` (`eval/test/smoke-check.mjs`).

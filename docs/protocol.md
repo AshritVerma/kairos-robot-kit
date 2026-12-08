@@ -2,6 +2,10 @@
 
 One WebSocket per session at `/ws/audio`, carrying JSON text frames and binary audio frames. The bridge in `bridge/` and the browser body (`brain/public/`, [browser-body.md](browser-body.md)) speak it for you; this page is for writing a client in another language.
 
+## Connecting
+
+A brain started with `KAIROS_TOKEN` opens a session only for a client that sends the token: `ws://host:8787/ws/audio?token=...`, or an `Authorization: Bearer ...` header on the connection request. Without it the brain answers the request with HTTP 401 instead of opening the socket. A browser page served by another website gets HTTP 403 unless its origin is in the brain's `KAIROS_ALLOWED_ORIGINS` ([setup.md](setup.md#who-can-reach-the-brain)). The `/api` routes take the token the same way.
+
 ## Client → brain
 
 | Message | Meaning |

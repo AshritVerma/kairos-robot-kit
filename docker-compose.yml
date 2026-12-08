@@ -24,7 +24,8 @@ services:
       KAIROS_HOST: "0.0.0.0"
       DATA_DIR: /data
     ports:
-      # Only this computer can reach it unless KAIROS_BIND=0.0.0.0 (a robot elsewhere on the network).
+      # Only this computer can reach it unless KAIROS_BIND=0.0.0.0 (a bridge or a phone elsewhere on the
+      # network). Before opening it, set KAIROS_TOKEN in brain/.env so only your own clients get in.
       - "${KAIROS_BIND:-127.0.0.1}:${KAIROS_PORT:-8787}:8787"
     extra_hosts:
       # A model server on this computer (Ollama, LM Studio) is host.docker.internal from inside, on Linux too.

@@ -53,6 +53,28 @@ npm start          # http://127.0.0.1:8787, WebSocket at /ws/audio
 
 (`npm run setup` has installed and built it if it built the index; otherwise `npm install && npm run build` first.)
 
+## Who can reach the brain
+
+Started this way, the brain listens on 127.0.0.1: only programs on this computer can reach it, which is all a bridge or a browser on the same computer needs. Three settings in `brain/.env` change that:
+
+| Setting | What it does |
+|---|---|
+| `KAIROS_HOST=0.0.0.0` | Listen on every network interface, so a bridge, a robot or a phone on another device can connect. |
+| `KAIROS_TOKEN=...` | Ask for this token before starting a session or answering any `/api` route except `/api/health`. Set one whenever the brain is open to the network; without it, anyone who can reach the port can start sessions on your API keys and change the readings and the course description. The brain says so when it starts. |
+| `KAIROS_ALLOWED_ORIGINS=https://kairos.example.org` | Let pages served by another website call this brain (comma-separated origins). Normally leave it unset: a browser page from any other site is refused, so a web page you happen to have open can't talk to your brain. |
+
+Clients send the token like this:
+
+```
+python -m kairos_bridge --body jibo --host 192.168.1.42 --brain ws://<brain-ip>:8787/ws/audio --brain-token "$KAIROS_TOKEN"
+kairos-rehearse --brain ws://<brain-ip>:8787/ws/audio --brain-token "$KAIROS_TOKEN"
+KAIROS_TOKEN=... node eval/run.mjs --host <brain-ip> --port 8787 --condition A
+http://<brain-ip>:8787/?token=...                          # the browser body
+curl -H "Authorization: Bearer $KAIROS_TOKEN" http://<brain-ip>:8787/api/session
+```
+
+The bridge and the rehearsal also read `KAIROS_TOKEN` from their own environment, and never print it. A token keeps strangers out; it does not hide what is said. On a network you don't control, put HTTPS in front of the brain as well (a reverse proxy such as Caddy), so the token and the room's audio aren't sent in the clear. If the proxy rewrites the `Host` header, list the address people open in `KAIROS_ALLOWED_ORIGINS`.
+
 ## Running it with Docker Compose
 
 From the repository root, after `npm run setup` (or copying `brain/.env.example` to `brain/.env` and filling it in):
@@ -67,7 +89,7 @@ docker compose down               # stop; recorded runs and the index stay
 What `docker-compose.yml` sets up:
 
 - One service, `brain`, built from `brain/Dockerfile`, with its settings from `brain/.env` and a healthcheck on `/api/health` every 30 s. It restarts unless you stop it.
-- It listens on 127.0.0.1:8787, so only this computer can reach it. To let a robot elsewhere on the network connect, set `KAIROS_BIND=0.0.0.0` (and `KAIROS_PORT` for another port) in your shell or in a `.env` file next to `docker-compose.yml`. The brain has no login of its own, so only do this on a network you trust.
+- It listens on 127.0.0.1:8787, so only this computer can reach it. To let a bridge or a phone elsewhere on the network connect, set `KAIROS_BIND=0.0.0.0` (and `KAIROS_PORT` for another port) in your shell or in a `.env` file next to `docker-compose.yml`, and set `KAIROS_TOKEN` in `brain/.env` first ([who can reach the brain](#who-can-reach-the-brain)). Inside the container the brain always listens on every interface; what reaches it is decided by this published port.
 - A volume, `kairos-data`, mounted at `/data`: recorded runs (`/data/eval-runs`) and readings uploaded while it runs.
 - Your folders, mounted from `brain/`: `Class Texts` and `Class Transcripts` (read-only) and `server/seeds` (the prebuilt index). Readings added to `Class Texts` are picked up at the next start; build their index on this computer with `npm run seed:class-texts` so the brain doesn't embed them at every start.
 - `host.docker.internal` reaches this computer from inside the container, for a model server such as Ollama running here: use it in `KAIROS_LLM_BASE_URL` and `KAIROS_EMBED_BASE_URL` instead of `localhost`.

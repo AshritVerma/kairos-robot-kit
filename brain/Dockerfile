@@ -26,6 +26,9 @@ RUN chmod +x /entrypoint.sh
 
 ENV NODE_ENV=production
 ENV PORT=8787
+# Inside a container the brain listens on every interface; who can reach it is decided by how
+# the port is published (`docker run -p 127.0.0.1:8787:8787` keeps it to this computer).
+ENV KAIROS_HOST=0.0.0.0
 EXPOSE 8787
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["node", "dist-server/index.js"]
