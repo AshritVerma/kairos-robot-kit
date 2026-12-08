@@ -10,7 +10,8 @@
 | `eval/run-all.sh` | Starts one brain per condition and repetition, runs the scenes, stops the brains, scores the runs |
 | `eval/score.mjs` | Prints Table 2 per condition and the measures quoted with it (`--json` for every number) |
 | `eval/codes/` | Codes for Kairos's lines (`paper-story-replies.csv`) and the script that imported them |
-| `eval/judge/rubric.md` | The rubric for the optional language-model judge |
+| `eval/judge/rubric.md` | The rubrics for the optional language-model coders (the judge, and the seminar analysis) |
+| `eval/simulate/` | An optional simulated seminar: a language model plays the room |
 | `eval/test.sh` | The tests (no API keys) |
 
 ## The scenes
@@ -138,6 +139,19 @@ Leave out `<runs>/policy` for the numbers the paper pools over the 17 runs (deci
 
 [eval/VALIDATION.md](../eval/VALIDATION.md) sets the output beside the paper's numbers and explains every difference. To make the same table with this kit: `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran.
 
+## Simulated seminars (optional)
+
+`eval/simulate/` puts Kairos in a seminar played by a language model: five students and an instructor discuss one of three invented readings (`eval/simulate/topics.json`), one spoken turn at a time, while Kairos listens through a running brain. The room sees whether Kairos's hand is up; the instructor may call on it by name ("Kairos, go ahead."), which goes through the brain's wake-word path, and the room hears and reacts to what Kairos says. The room model labels each turn's kind (claim, story, ...), and that label is what the analysis calls a story.
+
+```
+eval/simulate/run-all.sh                                   # conditions A, E and P on the three topics, 30 turns each
+CONDS="E P" TOPICS=confidant CODE=anthropic eval/simulate/run-all.sh
+node eval/simulate/seminar.mjs --port 8860 --topic confidant --turns 30 --condition P --out eval/simulate/runs/mine
+node eval/simulate/analyze.mjs eval/simulate/runs/mine [--code anthropic]
+```
+
+It needs a key for the room model (`ANTHROPIC_API_KEY`, or `--provider openai` with `OPENAI_API_KEY`; `--model`, `--llm-url`) besides the brain's own. Each seminar is saved as `<label>.json`: the transcript, what the brain sent, and the brain's decisions. `analyze.mjs` counts per condition the raises, call-ons, lowered hands, nods and code-rule gates, and for each story whether Kairos nodded or raised its hand on it and whether it spoke within the next two human turns; with `--code`, a model codes whether the room took up each of Kairos's lines and whether a reply to a story tested it or invited more, under the "Seminar lines" section of `eval/judge/rubric.md`. A simulated room shows how the policies behave against varied talk, not how people respond.
+
 ## Tests
 
 ```
@@ -145,4 +159,4 @@ eval/test.sh          # unit tests, then an end-to-end run against a keyless bra
 eval/test.sh --unit   # unit tests only
 ```
 
-The unit tests (`node --test eval/test/*.test.mjs`) run the runner against a stand-in brain (`eval/test/fake-brain.mjs`, a minimal WebSocket server), the scorer on small invented runs in both formats, and the judge against a stand-in for both APIs; they use ports 8866 and 8867. The end-to-end test builds the brain if needed, starts it without keys on `BASE_PORT` (default 8850) with `KAIROS_ALLOW_INJECT=1`, plays S04 and S14 under condition F at ten times speaking pace, scores them, and checks the shape of the run file and of `scores.json` (`eval/test/smoke-check.mjs`).
+The unit tests (`node --test eval/test/*.test.mjs`) run the runner against a stand-in brain (`eval/test/fake-brain.mjs`, a minimal WebSocket server), the scorer on small invented runs in both formats, the judge against a stand-in for both APIs, and the simulated seminar against a stand-in room model and brain; they use ports 8866 to 8869. The end-to-end test builds the brain if needed, starts it without keys on `BASE_PORT` (default 8850) with `KAIROS_ALLOW_INJECT=1`, plays S04 and S14 under condition F at ten times speaking pace, scores them, and checks the shape of the run file and of `scores.json` (`eval/test/smoke-check.mjs`).

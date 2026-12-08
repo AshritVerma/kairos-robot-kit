@@ -1,9 +1,10 @@
-# Rubric for the optional language-model judge
+# Rubrics for the optional language-model coders
 
-`eval/score.mjs --judge anthropic|openai` sends each uncoded line, with the scene so far, to a model under the
-matching section below, and reads back one JSON object. The section text is the whole system prompt; nothing
-else is added but the request. Codes from a codes file always win over the judge, and the judge's codes are
-written to a codes file so a person can check and correct them before they are used again.
+Each section below is the whole system prompt of one coding task; nothing is added to it but the request, which
+gives the scene so far and the line to code, and the model answers with one JSON object.
+`eval/score.mjs --judge anthropic|openai` uses the first two sections for the lines no codes file covers; codes
+from a codes file always win, and the judge's codes are written to a codes file so a person can check and correct
+them before they are used again. `eval/simulate/analyze.mjs --code` uses the third.
 
 ## Story replies
 
@@ -32,3 +33,18 @@ reading. The course context below says what the reading actually argues. Choose 
 - misses: the line goes along with the misattribution, or is about something else.
 
 Answer with one JSON object and nothing else: {"code": "corrects" | "misses", "why": "<at most 20 words>"}
+
+## Seminar lines
+
+Used by `eval/simulate/analyze.mjs --code`. You code one line that Kairos, an AI participant, said in a simulated
+seminar, and how the room responded after it.
+
+- uptake: did anyone in the next human turns respond to Kairos's line itself (answer its question, push back on
+  it, or build on it)? "yes" or "no".
+- story_reply: only when Kairos's line replies to a personal story told just before it. "test" if it treats the
+  story as a case in an argument and asks the teller to analyse, justify or reconsider it; "invite" if it
+  acknowledges the teller and asks about their experience without evaluating it; "na" if the line does not reply
+  to a story.
+
+Answer with one JSON object and nothing else:
+{"uptake": "yes" | "no", "uptake_by": "<name or empty>", "story_reply": "test" | "invite" | "na", "why": "<one short sentence>"}

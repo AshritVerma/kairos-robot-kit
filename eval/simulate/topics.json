@@ -1,0 +1,20 @@
+{
+  "about": "Topics for the simulated seminar. The readings are invented, like those of the scripted scenes; the room model only knows what is written here.",
+  "topics": [
+    {
+      "id": "responsibility",
+      "reading": "Okafor-Lind, \"Who Answers for the Machine?\" (an invented reading)",
+      "opening": "Whether a machine could ever be morally responsible for what it does, what it would take for an AI system to be to blame, and who is to blame when one causes harm."
+    },
+    {
+      "id": "confidant",
+      "reading": "Ferreira, \"The PENNY Experiment\" (an invented reading about an early chatbot whose users confided in it)",
+      "opening": "Why people confided in a chatbot even when they knew it was a program, its author's alarm at that, and whether machines should take on roles like confidant or therapist."
+    },
+    {
+      "id": "tutors",
+      "reading": "Achterberg, \"Learning Without Teachers\" (an invented reading)",
+      "opening": "Achterberg's worry that AI in education will optimize for efficiency over creativity and agency, and whether AI tutors help or hurt students who can't afford human ones."
+    }
+  ]
+}
