@@ -7,14 +7,16 @@ local hostnames, and any other link to review by hand. Binary files (images,
 PDFs, documents) are listed for a look at their metadata and content.
 
 Private terms (names, institutions, project and course names) are kept OUT of
-the repository, in a file of one term per line, given with --terms, the
-KAIROS_ANON_TERMS environment variable, or a git-ignored .anon-terms.txt at the
-repository root. A plain term matches case-insensitively as a whole word; a line
+the repository, in a file of one term per line, found in this order: --terms,
+the KAIROS_ANON_TERMS environment variable, `git config kairos.anonTerms`, a
+git-ignored .anon-terms.txt at the repository root, ~/.config/kairos/anon-terms.txt. A plain term matches case-insensitively as a whole word; a line
 written /like this/ is a regular expression (also case-insensitive; use (?-i:...)
 for a case-sensitive part). Lines starting with # are comments.
 
     python scripts/anon_check.py --terms ~/private/anon-terms.txt
+    python scripts/anon_check.py --staged     # what `git commit` is about to record
 
+`scripts/install-hooks.sh` runs the staged check before every commit.
 Exits with 1 if anything is found.
 """
 
@@ -67,8 +69,37 @@ def repo_files() -> list[Path]:
     return sorted(p for p in files if p.is_file() and not (set(p.relative_to(ROOT).parts) & SKIP_DIRS))
 
 
+def staged_items() -> list[tuple[str, bytes]]:
+    """(path, staged content) for every file added, copied, modified or renamed in the index."""
+    names = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], cwd=ROOT,
+                           capture_output=True, check=True).stdout.decode("utf-8", "replace").split("\0")
+    items = []
+    for name in filter(None, names):
+        if set(Path(name).parts) & SKIP_DIRS:
+            continue
+        blob = subprocess.run(["git", "show", f":{name}"], cwd=ROOT, capture_output=True).stdout
+        items.append((name, blob))
+    return items
+
+
+def worktree_items() -> list[tuple[str, bytes | None]]:
+    """(path, content) for the files git would commit; content None for files too large to scan."""
+    out = []
+    for f in repo_files():
+        rel = str(f.relative_to(ROOT))
+        out.append((rel, None if f.stat().st_size > TEXT_LIMIT else f.read_bytes()))
+    return out
+
+
 def load_terms(path: str | None) -> tuple[str | None, list[tuple[str, re.Pattern]]]:
-    for candidate in (path, os.environ.get("KAIROS_ANON_TERMS"), str(ROOT / ".anon-terms.txt")):
+    from_git = None
+    try:
+        from_git = subprocess.run(["git", "config", "--get", "kairos.anonTerms"], cwd=ROOT, capture_output=True,
+                                  text=True).stdout.strip() or None
+    except OSError:
+        pass
+    for candidate in (path, os.environ.get("KAIROS_ANON_TERMS"), from_git, str(ROOT / ".anon-terms.txt"),
+                      str(Path.home() / ".config" / "kairos" / "anon-terms.txt")):
         if not candidate:
             continue
         p = Path(candidate).expanduser()
@@ -96,30 +127,31 @@ def allowed(host: str) -> bool:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--terms", help="file of private terms (one per line, or /regex/)")
+    ap.add_argument("--staged", action="store_true", help="check the staged versions of the files about to be committed")
     args = ap.parse_args(argv)
     terms_file, terms = load_terms(args.terms)
-    me = Path(__file__).resolve()
+    me = str(Path(__file__).resolve().relative_to(ROOT))
     hits: list[str] = []
     binaries: list[str] = []
-    files = repo_files()
-    for f in files:
-        rel = f.relative_to(ROOT)
+    files = staged_items() if args.staged else worktree_items()
+    for rel, blob in files:
+        name = Path(rel).name
         for label, rx in terms:
-            if rx.search(str(rel)):
+            if rx.search(rel):
                 hits.append(f"{rel}: file name matches private term {label}")
-        if f.suffix.lower() in BINARY_EXTS:
-            binaries.append(str(rel))
+        if Path(rel).suffix.lower() in BINARY_EXTS:
+            binaries.append(rel)
             continue
-        if f.stat().st_size > TEXT_LIMIT:
+        if blob is None or len(blob) > TEXT_LIMIT:
             binaries.append(f"{rel} (over {TEXT_LIMIT // 1_000_000} MB, not scanned)")
             continue
         try:
-            text = f.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            binaries.append(str(rel))
+            text = blob.decode("utf-8")
+        except UnicodeDecodeError:
+            binaries.append(rel)
             continue
-        lock = f.name in LOCKFILES
-        own = f.resolve() == me
+        lock = name in LOCKFILES
+        own = rel == me
         for n, line in enumerate(text.splitlines(), 1):
             if not own:
                 found_generic = False
@@ -137,11 +169,11 @@ def main(argv=None) -> int:
             for label, rx in terms:
                 if rx.search(line):
                     hits.append(f"{rel}:{n}: private term {label}")
-    print(f"Checked {len(files)} files: {len(GENERIC)} generic checks, {len(terms)} private terms"
+    print(f"Checked {len(files)} {'staged ' if args.staged else ''}files: {len(GENERIC)} generic checks, {len(terms)} private terms"
           + (f" (from {terms_file})." if terms_file else "."))
     if not terms:
         print("No private-terms file found: list names, institutions and project names in a file outside the "
-              "repository and pass --terms (or set KAIROS_ANON_TERMS).")
+              "repository and pass --terms (or set KAIROS_ANON_TERMS, or `git config kairos.anonTerms PATH`).")
     if binaries:
         print("Binary files to check by hand (metadata, faces, logos, names on screen):")
         for b in binaries:

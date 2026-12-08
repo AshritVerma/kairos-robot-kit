@@ -1,0 +1,15 @@
+#!/bin/sh
+# Stops a commit that would record identifying names or links: runs
+# scripts/anon_check.py on the staged files. Installed by scripts/install-hooks.sh.
+# Skip it once, deliberately, with: git commit --no-verify
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "pre-commit: python3 not found, anonymity check skipped" >&2
+  exit 0
+fi
+python3 "$root/scripts/anon_check.py" --staged || {
+  echo "" >&2
+  echo "pre-commit: the anonymity check found something in the staged files (above)." >&2
+  echo "Fix it, or commit with --no-verify if you are sure." >&2
+  exit 1
+}
