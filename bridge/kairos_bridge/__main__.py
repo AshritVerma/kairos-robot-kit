@@ -16,9 +16,10 @@ import asyncio
 import sys
 import threading
 
-from .adapters import BODIES, make_body
+from .adapters import BODIES
 from .adapters.laptop import laptop_mic
 from .bridge import DEFAULT_BRAIN_URL, Bridge
+from .cli_bodies import add_body_args, build_body, build_mic
 from .voice import AgentVoice
 
 KEYS = ("Keys: c call on Kairos, d dismiss, r say that again, s stop talking, m mute, "
@@ -29,7 +30,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="kairos-bridge", description="Put Kairos into a robot.")
     p.add_argument("--body", choices=BODIES, default="laptop", help="which body to use (default laptop)")
     p.add_argument("--brain", default=DEFAULT_BRAIN_URL, help=f"the brain's WebSocket (default {DEFAULT_BRAIN_URL})")
-    p.add_argument("--host", help="the robot's name or IP address (jibo)")
+    p.add_argument("--host", help="the robot's name or IP address (jibo, misty, furhat, nao, pepper, reachy-mini, diy)")
     p.add_argument("--voice", choices=("robot", "agent"), default="robot",
                    help="the robot's own voice, or Kairos's synthesized voice (needs ELEVENLABS_API_KEY)")
     p.add_argument("--mic", choices=("body", "laptop"), default="body", help="whose microphone to use")
@@ -39,6 +40,7 @@ def parse_args(argv=None):
     p.add_argument("--ros-mic-rate", type=int, default=16000, help="sample rate of the ros2 audio topic")
     p.add_argument("--describe", help="one sentence about the body, for when someone asks what Kairos is")
     p.add_argument("--seconds", type=float, help="quit after this many seconds (for scripted tests)")
+    add_body_args(p)
     return p.parse_args(argv)
 
 
@@ -84,8 +86,7 @@ async def handle_keys(bridge: Bridge, keys: asyncio.Queue) -> None:
 
 
 async def main(args) -> None:
-    body = make_body(args.body, host=args.host, ros_prefix=args.ros_prefix, ros_mic_rate=args.ros_mic_rate,
-                     description=args.describe)
+    body = build_body(args)
     if args.describe:
         body.description = args.describe
     voice = None
@@ -100,6 +101,7 @@ async def main(args) -> None:
     if args.mic == "laptop":
         rate = body.mic_rate
         mic = lambda: laptop_mic(rate)  # noqa: E731
+    mic = build_mic(args, body, mic)
     bridge = Bridge(body, args.brain, voice=voice, mic=mic, record=args.record)
     runner = asyncio.create_task(bridge.run(start=not args.no_start))
     print(f"[kairos] {body.name} body, brain at {args.brain}. {KEYS}")

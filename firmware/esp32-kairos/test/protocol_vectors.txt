@@ -1,0 +1,61 @@
+# Kairos DIY body: protocol vectors, "command => reply", run in order on one fresh body.
+# Read by test/protocol_test.cpp (the firmware) and bridge/tests/test_diy.py (the simulator).
+HELLO => OK KAIROS 1
+hello => OK KAIROS 1
+HELLO there => ERR bad argument
+STATE => OK cue=listening rec=0 look=rest bright=80
+CUE hand => OK
+STATE => OK cue=hand rec=0 look=rest bright=80
+cue THINKING => OK
+STATE => OK cue=thinking rec=0 look=rest bright=80
+CUE    speaking => OK
+CUE	listening => OK
+STATE => OK cue=listening rec=0 look=rest bright=80
+CUE => ERR bad argument
+CUE dancing => ERR bad argument
+CUE hand now => ERR bad argument
+LOOK -20 => OK
+STATE => OK cue=listening rec=0 look=-20 bright=80
+LOOK 12.5 => OK
+STATE => OK cue=listening rec=0 look=13 bright=80
+LOOK -12.5 => OK
+STATE => OK cue=listening rec=0 look=-13 bright=80
+LOOK 270 => OK
+STATE => OK cue=listening rec=0 look=-90 bright=80
+LOOK -180 => OK
+STATE => OK cue=listening rec=0 look=180 bright=80
+LOOK -179.5 => OK
+STATE => OK cue=listening rec=0 look=180 bright=80
+LOOK +4e1 => OK
+STATE => OK cue=listening rec=0 look=40 bright=80
+LOOK .5 => OK
+STATE => OK cue=listening rec=0 look=1 bright=80
+LOOK 5. => OK
+STATE => OK cue=listening rec=0 look=5 bright=80
+LOOK abc => ERR bad argument
+LOOK 1e999 => ERR bad argument
+LOOK 0x10 => ERR bad argument
+LOOK 1_0 => ERR bad argument
+LOOK nan => ERR bad argument
+LOOK - => ERR bad argument
+LOOK 1e => ERR bad argument
+LOOK => ERR bad argument
+STATE => OK cue=listening rec=0 look=5 bright=80
+LOOK REST => OK
+STATE => OK cue=listening rec=0 look=rest bright=80
+REC 1 => OK
+REC 2 => ERR bad argument
+REC => ERR bad argument
+STATE => OK cue=listening rec=1 look=rest bright=80
+REC 0 => OK
+BRIGHT 255 => OK
+BRIGHT 256 => ERR bad argument
+BRIGHT 0255 => ERR bad argument
+BRIGHT -1 => ERR bad argument
+BRIGHT 12 => OK
+STATE => OK cue=listening rec=0 look=rest bright=12
+NOD => OK
+NOD please => ERR bad argument
+REMIND => OK
+FLY => ERR unknown command
+STATE now => ERR bad argument

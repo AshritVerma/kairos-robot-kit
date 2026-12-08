@@ -7,7 +7,7 @@ speaker on port 3838. Before running: put Jibo on the same Wi-Fi, launch
 network access". Give the bridge his name or IP address (`--host` or JIBO_HOST).
 
 Light ring: off = listening, amber with "I have a thought" on screen = hand up,
-blue = thinking, teal = speaking.
+blue = thinking, teal = speaking. `look_at` turns his head with the `lookat` tool.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import math
 import os
 import random
 import socket
@@ -145,11 +146,12 @@ class JiboBody(Body):
     has_own_voice = True
     can_play_audio = True
 
-    def __init__(self, host: str | None = None):
+    def __init__(self, host: str | None = None, mirror_gaze: bool = False):
         host = host or os.environ.get("JIBO_HOST")
         if not host:
             raise SystemExit("Give Jibo's name or IP address with --host or JIBO_HOST.")
         self.host = host
+        self.mirror_gaze = bool(mirror_gaze)
         self.jibo: JiboClient | None = None
         self._stop = threading.Event()
 
@@ -258,8 +260,18 @@ class JiboBody(Body):
     async def acknowledge(self) -> None:
         self._background(self.jibo.motion, "nod")
 
-    async def look_at(self, target) -> None:  # noqa: ARG002 - no speaker localization yet
-        await self._do(self.jibo.look)
+    async def look_at(self, azimuth_deg) -> None:
+        """Turn toward a direction (degrees, positive to his left), or back to rest (None)."""
+        await self._do(self.jibo.look, *look_point(azimuth_deg, self.mirror_gaze))
+
+
+def look_point(azimuth_deg, mirror: bool = False) -> tuple[float, float, float]:
+    """The point for his `lookat` tool: x across (positive to his left), y up, z ahead, in
+    meters; at rest (None) it is the tool's default, half a meter ahead and a little up.
+    If he turns the wrong way, the body's `mirror_gaze` option flips x."""
+    a = math.radians(azimuth_deg or 0.0)
+    x = 0.5 * math.sin(a)
+    return round(-x if mirror else x, 3), 0.2, round(0.5 * math.cos(a), 3)
 
 
 def _quietly(fn, *args) -> bool:
