@@ -11,24 +11,27 @@
  *   npm run seed:moments              # incremental: skip transcripts already in seed
  *   npm run seed:moments -- --force   # rebuild everything
  *
- * Requires OPENAI_API_KEY (embeddings) and ANTHROPIC_API_KEY (extraction).
+ * Requires embeddings (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL) and a language
+ * model for extraction (ANTHROPIC_API_KEY or another provider, see docs/models.md).
  */
 
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { buildMomentsSeed } from '../momentIndex.js';
+import { embeddingsConfigured } from '../embeddings.js';
+import { isLlmConfigured } from '../llm.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 async function main(): Promise<void> {
   const forceRebuild = process.argv.includes('--force');
 
-  if (!process.env.OPENAI_API_KEY) {
-    console.error('[seed] OPENAI_API_KEY is required to embed moments.');
+  if (!embeddingsConfigured()) {
+    console.error('[seed] Embeddings are required to index moments: set OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL and KAIROS_EMBED_MODEL.');
     process.exit(1);
   }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.error('[seed] ANTHROPIC_API_KEY is required to extract moments.');
+  if (!isLlmConfigured()) {
+    console.error('[seed] A language model is required to extract moments: set ANTHROPIC_API_KEY, or see docs/models.md.');
     process.exit(1);
   }
 

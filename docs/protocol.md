@@ -6,7 +6,7 @@ One WebSocket per session at `/ws/audio`, carrying JSON text frames and binary a
 
 | Message | Meaning |
 |---|---|
-| `{"type":"start","sample_rate":16000,"client":"bridge"}` | Start a session. Optional `"eval":true` records it (transcript and decisions, never audio), `"eval_run":"…"` continues a recorded run. |
+| `{"type":"start","sample_rate":16000,"client":"bridge"}` | Start a session. Optional `"eval":true` records it (transcript and decisions, never audio; see [privacy.md](privacy.md)), `"eval_run":"…"` continues a recorded run. `"asr":"client"` says the client recognizes speech itself: the brain opens no speech-recognition stream and takes `utterance` messages instead (default `"server"`). |
 | binary frames | The room's microphone: 16-bit little-endian mono PCM at `sample_rate`. Send silence (zeros) rather than nothing while the body talks, so the transcript's clock stays in step. |
 | `{"type":"condition","body":"jibo","voice":"robot","body_description":"you speak through …"}` | What Kairos speaks through, and in whose voice (`robot` for the body's own text-to-speech, `elevenlabs` for Kairos's synthesized voice). `body_description` is one sentence the brain uses when asked what Kairos is. |
 | `{"type":"call_on"}` | A person called on Kairos (a button, a key). Saying "Hey Kairos, …" works too; the brain hears that itself. |
@@ -15,6 +15,7 @@ One WebSocket per session at `/ws/audio`, carrying JSON text frames and binary a
 | `{"type":"playback","state":"start|end|stopped","line_id":3,"voice":"robot","client_t":…}` | When the body actually started, finished or was cut off saying a line (for recorded runs). |
 | `{"type":"set_eval","on":true}` / `{"type":"end_eval"}` | Start or stop recording mid-session; close the recorded run. |
 | `{"type":"stop"}` | Soft stop. |
+| `{"type":"utterance","text":"…","speaker":"Voice 2","start_ms":0,"end_ms":1200}` | A finalized line from the client's own speech recognition, for sessions started with `"asr":"client"` (others get an `error`). It takes the same path as a line the brain recognized. `speaker` is optional (the current label from `set_speaker` otherwise); the brain times the line by its own clock when it arrives and keeps the length from `start_ms`/`end_ms`. See [models.md](models.md). |
 | `{"type":"_inject_utterance","text":"…","speaker":"Leo"}` | Testing only: add a line to the transcript as if someone said it. The brain must run with `KAIROS_ALLOW_INJECT=1`. |
 
 ## Brain → client

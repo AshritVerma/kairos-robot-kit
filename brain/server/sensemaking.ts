@@ -84,11 +84,14 @@ export function resolveBaseRaiseThreshold(): number {
   return Math.min(1, Math.max(0, parsed));
 }
 
-function stripCodeFence(text: string): string {
+/** The JSON object in a reply, also when a model puts it in a code fence or a sentence around it. */
+export function stripCodeFence(text: string): string {
   let t = text.trim();
-  if (t.startsWith('```json')) t = t.slice(7).trim();
-  else if (t.startsWith('```')) t = t.slice(3).trim();
-  if (t.endsWith('```')) t = t.slice(0, -3).trim();
+  const fenced = t.match(/```(?:json)?\s*([\s\S]*?)(?:```|$)/i);
+  if (fenced) t = fenced[1].trim();
+  const start = t.indexOf('{');
+  const end = t.lastIndexOf('}');
+  if (start >= 0 && end > start) t = t.slice(start, end + 1);
   return t;
 }
 

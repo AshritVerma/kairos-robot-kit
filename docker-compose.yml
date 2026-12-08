@@ -1,0 +1,57 @@
+# Kairos's brain in a container. From this folder:
+#
+#   docker compose up -d --build        start it (http://127.0.0.1:8787, WebSocket at /ws/audio)
+#   docker compose logs -f brain        watch it
+#   docker compose down                 stop it (the data volume stays)
+#
+# Settings come from brain/.env: run `npm run setup` in brain/ to write it, or copy
+# brain/.env.example. KAIROS_BIND and KAIROS_PORT (in your shell, or in a .env file
+# next to this one) change where it listens on this computer; see docs/setup.md.
+
+name: kairos
+
+services:
+  brain:
+    build:
+      context: ./brain
+    image: kairos-brain
+    env_file:
+      - path: ./brain/.env
+        required: false
+    environment:
+      # Fixed inside the container. To publish another port, set KAIROS_PORT instead.
+      PORT: "8787"
+      KAIROS_HOST: "0.0.0.0"
+      DATA_DIR: /data
+    ports:
+      # Only this computer can reach it unless KAIROS_BIND=0.0.0.0 (a robot elsewhere on the network).
+      - "${KAIROS_BIND:-127.0.0.1}:${KAIROS_PORT:-8787}:8787"
+    extra_hosts:
+      # A model server on this computer (Ollama, LM Studio) is host.docker.internal from inside, on Linux too.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # The runtime reading index, recorded sessions (eval-runs/) and other data.
+      - kairos-data:/data
+      # Your readings and past-session transcripts, read when the brain starts.
+      - type: bind
+        source: ./brain/Class Texts
+        target: /app/Class Texts
+        read_only: true
+      - type: bind
+        source: ./brain/Class Transcripts
+        target: /app/Class Transcripts
+        read_only: true
+      # The prebuilt reading index that `npm run setup` or `npm run seed:class-texts` writes.
+      - type: bind
+        source: ./brain/server/seeds
+        target: /app/server/seeds
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  kairos-data:

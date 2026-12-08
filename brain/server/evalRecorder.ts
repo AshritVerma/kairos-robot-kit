@@ -10,17 +10,21 @@
  *     `in` and `out` are the JSON messages a session received and sent. Audio
  *     is never stored, only its byte count every 10 s. `internal` lines are
  *     `_eval.*` events from inside the server.
- * Nothing is written for a session that didn't turn evaluation on.
+ * Nothing is written for a session that didn't turn evaluation on. Everything that is
+ * written goes through recordPrivacy.ts first: speaker labels become pseudonyms (P1,
+ * P2, ...), names in KAIROS_REDACT_NAMES are redacted, and KAIROS_RECORD_TEXT=0 keeps
+ * only timing and decisions.
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { RecordingPrivacy, privacySettings, type RunPrivacy } from './recordPrivacy.js';
 
-/** Read when used, since scripts load .env after their imports run. */
+/** Read when used, since scripts load .env after their imports run. Empty counts as unset. */
 export function evalDir(): string {
   return path.resolve(
-    process.env.KAIROS_EVAL_DIR ?? path.join(process.env.DATA_DIR ?? path.join(process.cwd(), 'data'), 'eval-runs'),
+    process.env.KAIROS_EVAL_DIR?.trim() || path.join(process.env.DATA_DIR?.trim() || path.join(process.cwd(), 'data'), 'eval-runs'),
   );
 }
 /** Run ids are the local start time, plus -2, -3... if two runs start in the same second. */
@@ -39,6 +43,8 @@ export interface RunMeta {
   /** How scripts/evalReplay.ts replayed it. */
   replay?: { of: string; speed: number; max_gap: number | null; env: Record<string, string>; server: string };
   commit: string | null;
+  /** How the run was written (recordPrivacy.ts). */
+  privacy?: RunPrivacy;
   settings: Record<string, unknown>;
   sessions: { session: string; client: string; started_at: string; ended_at: string | null }[];
   conditions: { at: string; session: string; body: string | null; jibo: string | null; voice: string | null }[];
@@ -78,10 +84,15 @@ class EvalRun {
   private sessions = new Set<string>();
   private closeTimer: NodeJS.Timeout | null = null;
 
-  constructor(readonly id: string, readonly dir: string, readonly meta: RunMeta) {}
+  /** Pseudonyms and redaction for everything written, for as long as the run is open. */
+  private readonly privacy: RecordingPrivacy;
+
+  constructor(readonly id: string, readonly dir: string, readonly meta: RunMeta) {
+    this.privacy = new RecordingPrivacy(privacySettings(), meta.privacy?.pseudonyms ?? 0);
+  }
 
   append(session: string, dir: EventDir, type: string, msg: Record<string, unknown>): void {
-    const event: RunEvent = { t: Date.now() / 1000, run: this.id, session, dir, type, msg };
+    const event: RunEvent = { t: Date.now() / 1000, run: this.id, session, dir, type, msg: this.privacy.event(msg) };
     try {
       appendFileSync(path.join(this.dir, 'events.jsonl'), `${JSON.stringify(event)}\n`, 'utf8');
     } catch (err) {
@@ -91,7 +102,7 @@ class EvalRun {
 
   saveMeta(): void {
     try {
-      writeFileSync(path.join(this.dir, 'meta.json'), `${JSON.stringify(this.meta, null, 2)}\n`, 'utf8');
+      writeFileSync(path.join(this.dir, 'meta.json'), `${JSON.stringify(this.privacy.meta(this.meta), null, 2)}\n`, 'utf8');
     } catch (err) {
       console.error(`[Eval] couldn't save run ${this.id}:`, err);
     }
@@ -124,6 +135,11 @@ class EvalRun {
     if (this.closeTimer) clearTimeout(this.closeTimer);
     this.closeTimer = null;
     this.closed = true;
+    try {
+      this.privacy.rewrite(path.join(this.dir, 'events.jsonl'));
+    } catch (err) {
+      console.error(`[Eval] couldn't redact run ${this.id} again:`, err);
+    }
     const now = new Date().toISOString();
     for (const s of this.meta.sessions) s.ended_at ??= now;
     this.meta.ended_at = now;

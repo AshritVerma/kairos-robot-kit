@@ -1,0 +1,10 @@
+# Not part of the image: installed and built inside it, or mounted at run time.
+node_modules
+dist-server
+data
+static
+*.log
+# Keys stay out of the image; Docker Compose passes .env to the container instead.
+.env
+.env.*
+!.env.example

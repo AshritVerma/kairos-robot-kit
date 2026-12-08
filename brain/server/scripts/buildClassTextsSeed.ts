@@ -6,9 +6,10 @@
  * Usage:
  *   npm run seed:class-texts
  *
- * Requires OPENAI_API_KEY (for embeddings) and ANTHROPIC_API_KEY (for distillations)
- * in your local .env. If ANTHROPIC_API_KEY is missing, seeds are built with
- * full-text chunks only (no distillation chunk per source).
+ * Requires embeddings (OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL for a server of your
+ * own) and, for distillations, a language model (ANTHROPIC_API_KEY or another
+ * provider, see docs/models.md) in your local .env. Without a language model, seeds
+ * are built with full-text chunks only (no distillation chunk per source).
  *
  * Pass --force to rebuild every source even if it's already in the seed.
  * Pass --only "<part of a reading's name>" (repeatable) to rebuild just the
@@ -20,6 +21,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { loadSeedStore, store } from '../rag.js';
 import { ensureClassTextsIngested } from '../classTexts.js';
+import { embeddingsConfigured } from '../embeddings.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
@@ -29,8 +31,8 @@ async function main(): Promise<void> {
     arg === '--only' && argv[i + 1] ? [argv[i + 1].toLowerCase()] : [],
   );
 
-  if (!process.env.OPENAI_API_KEY) {
-    console.error('[seed] OPENAI_API_KEY is required to embed Class Texts.');
+  if (!embeddingsConfigured()) {
+    console.error('[seed] Embeddings are required to index Class Texts: set OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL and KAIROS_EMBED_MODEL.');
     process.exit(1);
   }
 

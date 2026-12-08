@@ -98,7 +98,8 @@ export function summarizeRun(run: string): RunSummary {
         if (m.line_id !== undefined) sent.set(`${e.session}:${m.line_id}`, line);
         if (m.filler) s.fillers += 1;
         else {
-          if (unsent && unsent.text === m.text) unsent.sent = line;
+          // A run kept without text (KAIROS_RECORD_TEXT=0) can only match by order.
+          if (unsent && (unsent.text === m.text || m.text === undefined)) unsent.sent = line;
           unsent = null;
         }
       }
@@ -139,7 +140,8 @@ export function summarizeRun(run: string): RunSummary {
       s.critiqued += 1;
       if (m.verdict !== 'ship') s.revised += 1;
     } else if (e.type === '_eval.line') {
-      unsent = { at: e.t - t0, kind: String(m.kind), text: String(m.text), words: Number(m.words) || 0 };
+      const text = typeof m.text === 'string' ? m.text : '(text not recorded)';
+      unsent = { at: e.t - t0, kind: String(m.kind), text, words: Number(m.words) || 0 };
       s.lines.push(unsent);
     }
   }

@@ -23,18 +23,16 @@
  * than make up "Maya said …".
  */
 
-import OpenAI from 'openai';
-import Anthropic from '@anthropic-ai/sdk';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { stripRtf, CLASS_TRANSCRIPTS_DIR } from './classTranscripts.js';
 import { DISTILL_MODEL, replyOptions } from './models.js';
+import { createLlmClient, extractJson } from './llm.js';
+import { embed, embeddingsConfigured, warnOnce } from './embeddings.js';
 
-const EMBED_MODEL = 'text-embedding-3-small';
 const EXTRACTION_MODEL = DISTILL_MODEL;
 const EXTRACTION_MAX_INPUT_CHARS = 100_000;
 const EXTRACTION_MAX_TOKENS = 4096;
-const EMBED_BATCH_SIZE = 96;
 
 const SUPPORTED_EXTENSIONS = ['.txt', '.rtf'];
 
@@ -108,24 +106,6 @@ async function readTranscript(filePath: string, filename: string): Promise<strin
   return raw;
 }
 
-function getOpenAI(): OpenAI | null {
-  const key = process.env.OPENAI_API_KEY;
-  return key ? new OpenAI({ apiKey: key }) : null;
-}
-
-function getAnthropic(): Anthropic | null {
-  const key = process.env.ANTHROPIC_API_KEY;
-  return key ? new Anthropic({ apiKey: key }) : null;
-}
-
-function stripCodeFence(text: string): string {
-  let t = text.trim();
-  if (t.startsWith('```json')) t = t.slice(7).trim();
-  else if (t.startsWith('```')) t = t.slice(3).trim();
-  if (t.endsWith('```')) t = t.slice(0, -3).trim();
-  return t;
-}
-
 // ── extraction ────────────────────────────────────────────────────
 
 /**
@@ -139,9 +119,9 @@ async function extractMoments(
   source: string,
   fullText: string,
 ): Promise<Array<{ verbatim: string; gloss: string }>> {
-  const client = getAnthropic();
+  const client = createLlmClient();
   if (!client) {
-    console.warn('[Moments] ANTHROPIC_API_KEY missing — skipping extraction');
+    console.warn('[Moments] No language model configured — skipping extraction');
     return [];
   }
 
@@ -197,7 +177,7 @@ async function extractMoments(
       .join('')
       .trim();
 
-    const cleaned = stripCodeFence(text);
+    const cleaned = extractJson(text);
     let parsed: unknown;
     try {
       parsed = JSON.parse(cleaned);
@@ -224,18 +204,10 @@ async function extractMoments(
 }
 
 /**
- * Embed `texts` in batches. Throws if OPENAI_API_KEY is missing.
+ * Embed `texts` in batches (embeddings.ts). Throws if no embeddings are configured.
  */
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const client = getOpenAI();
-  if (!client) throw new Error('OPENAI_API_KEY is not configured');
-  const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += EMBED_BATCH_SIZE) {
-    const batch = texts.slice(i, i + EMBED_BATCH_SIZE);
-    const resp = await client.embeddings.create({ model: EMBED_MODEL, input: batch });
-    for (const e of resp.data) out.push(e.embedding);
-  }
-  return out;
+  return embed(texts);
 }
 
 // ── persistence ───────────────────────────────────────────────────
@@ -298,20 +270,24 @@ export function momentIndexStats() {
  */
 export async function retrieveMoments(query: string, topK = 3): Promise<Moment[]> {
   if (_moments.length === 0) return [];
-  const client = getOpenAI();
-  if (!client) return [];
+  if (!embeddingsConfigured()) return [];
   const trimmed = query.trim();
   if (!trimmed) return [];
   let queryEmbed: number[];
   try {
-    const resp = await client.embeddings.create({ model: EMBED_MODEL, input: [trimmed] });
-    queryEmbed = resp.data[0].embedding;
+    [queryEmbed] = await embed([trimmed]);
   } catch (err) {
     console.warn('[Moments] embed-on-query failed:', err);
     return [];
   }
 
-  const scored = _moments.map((m) => {
+  // Moments embedded by another model can't be compared with this query.
+  const comparable = _moments.filter((m) => m.embedding.length === queryEmbed.length);
+  if (comparable.length < _moments.length) {
+    warnOnce('moments-dimensions', '[Moments] Some moments were embedded by a different model than the one now configured; ' +
+      'they are left out. Rebuild them: npm run seed:moments -- --force');
+  }
+  const scored = comparable.map((m) => {
     const a = queryEmbed, b = m.embedding;
     let dot = 0, na = 0, nb = 0;
     for (let i = 0; i < a.length; i++) {

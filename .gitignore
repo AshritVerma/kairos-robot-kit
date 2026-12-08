@@ -24,6 +24,8 @@ brain/Class Texts/*
 !brain/Class Texts/README.md
 brain/Class Transcripts/*
 !brain/Class Transcripts/README.md
+# and so does the reading index built from them
+brain/server/seeds/*.json
 
 # Private word list for scripts/anon_check.py
 .anon-terms.txt

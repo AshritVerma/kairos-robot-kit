@@ -253,6 +253,9 @@ async function replay(opts: Options, original: { meta: RunMeta; events: RunEvent
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   const original = loadRun(opts.run);
+  if (original.meta.privacy?.text_recorded === false) {
+    throw new Error(`Run ${original.meta.run} was recorded without what people said (KAIROS_RECORD_TEXT=0), so it can't be replayed.`);
+  }
   if (!planSteps(original.events, 1, Infinity).length) throw new Error(`Run ${original.meta.run} has nothing to replay.`);
 
   let kairos: { url: string; child: ChildProcess } | null = null;

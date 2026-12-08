@@ -1,6 +1,5 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import Anthropic from '@anthropic-ai/sdk';
 import {
   CLASS_TRANSCRIPTS_SEED_PATH,
   ingestBuiltInSource,
@@ -9,6 +8,7 @@ import {
   writeSeedStoreScoped,
 } from './rag.js';
 import { DISTILL_MODEL, replyOptions } from './models.js';
+import { createLlmClient } from './llm.js';
 
 /**
  * Permanent past class transcripts. Every .txt or .rtf file in this folder becomes a
@@ -96,13 +96,11 @@ async function extractTranscriptText(filePath: string, filename: string): Promis
 }
 
 async function distillTranscriptWithClaude(name: string, fullText: string): Promise<string | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.warn(`[ClassTranscripts] ANTHROPIC_API_KEY missing — skipping distillation for "${name}".`);
+  const client = createLlmClient();
+  if (!client) {
+    console.warn(`[ClassTranscripts] No language model configured — skipping distillation for "${name}".`);
     return null;
   }
-
-  const client = new Anthropic({ apiKey });
   const truncated = fullText.length > DISTILL_MAX_INPUT_CHARS
     ? fullText.slice(0, DISTILL_MAX_INPUT_CHARS) + '\n\n[... truncated for distillation ...]'
     : fullText;
@@ -186,7 +184,7 @@ export async function ensureClassTranscriptsIngested(opts: EnsureOptions = {}): 
 
   if (!isRagAvailable()) {
     console.warn(
-      `[ClassTranscripts] OPENAI_API_KEY missing — cannot embed ${missing.length} missing transcript(s). ` +
+      `[ClassTranscripts] No embeddings configured (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL) — cannot embed ${missing.length} missing transcript(s). ` +
       `Run \`npm run seed:class-transcripts\` locally with keys set to commit embeddings.`
     );
     return { ingested: [], skipped };
