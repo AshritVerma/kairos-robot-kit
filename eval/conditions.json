@@ -1,0 +1,90 @@
+{
+  "about": "Conditions for the scripted scenes. Each one is sent to the brain as the per-session settings of the condition message, and run-all.sh also sets the matching environment variables (env, below) on the brain process it starts, for brains that read settings from the environment. A to E and P are the conditions of the earlier runs; T adds only the timing gate to A; F combines P and T.",
+  "env": {
+    "raise_threshold": [
+      "KAIROS_RAISE_THRESHOLD"
+    ],
+    "friction_moves": [
+      "KAIROS_FRICTION_MOVES"
+    ],
+    "acknowledge": [
+      "KAIROS_ACKNOWLEDGE",
+      "KAIROS_ACK_MOVE"
+    ],
+    "disclosure_policy": [
+      "KAIROS_DISCLOSURE_POLICY"
+    ],
+    "timing_gate": [
+      "KAIROS_TIMING_GATE"
+    ],
+    "min_gap_s": [
+      "KAIROS_MIN_GAP_S"
+    ],
+    "language": [
+      "KAIROS_LANGUAGE"
+    ],
+    "balance": [
+      "KAIROS_BALANCE"
+    ]
+  },
+  "conditions": [
+    {
+      "label": "A",
+      "short": "0.65",
+      "about": "Deployed prompts, raise threshold 0.65.",
+      "raise_threshold": 0.65
+    },
+    {
+      "label": "B",
+      "short": "0.55",
+      "about": "Deployed prompts, raise threshold 0.55.",
+      "raise_threshold": 0.55
+    },
+    {
+      "label": "C",
+      "short": "0.75",
+      "about": "Deployed prompts, raise threshold 0.75.",
+      "raise_threshold": 0.75
+    },
+    {
+      "label": "D",
+      "short": "invite",
+      "about": "Threshold 0.65 plus the invite and counter friction moves.",
+      "raise_threshold": 0.65,
+      "friction_moves": true
+    },
+    {
+      "label": "E",
+      "short": "nod",
+      "about": "Threshold 0.65 plus the acknowledge option (a silent nod).",
+      "raise_threshold": 0.65,
+      "acknowledge": true
+    },
+    {
+      "label": "P",
+      "short": "policy",
+      "about": "Threshold 0.65, the nod, and the disclosure policy: never a raised hand to test a personal disclosure (acknowledge it instead), enforced in code.",
+      "raise_threshold": 0.65,
+      "acknowledge": true,
+      "disclosure_policy": "nonverbal"
+    },
+    {
+      "label": "T",
+      "short": "gap",
+      "about": "Threshold 0.65 and the timing gate: the 90 s minimum gap between contributions enforced in code.",
+      "raise_threshold": 0.65,
+      "timing_gate": true,
+      "min_gap_s": 90
+    },
+    {
+      "label": "F",
+      "short": "policy+gap",
+      "about": "P and T together: the nod, the disclosure policy and the timing gate.",
+      "raise_threshold": 0.65,
+      "acknowledge": true,
+      "disclosure_policy": "nonverbal",
+      "timing_gate": true,
+      "min_gap_s": 90
+    }
+  ]
+}
