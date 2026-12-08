@@ -15,9 +15,9 @@ It needs only Node (20 or later), not `npm install`. It asks, one step at a time
 2. Speech recognition: AssemblyAI in the brain, or none (the bridge or another client recognizes speech itself).
 3. Finding passages in the readings: OpenAI, an OpenAI-compatible server, or not now.
 4. An ElevenLabs key for Kairos's own voice (optional), and your course in a sentence or two.
-5. A folder of readings to copy into `Class Texts/`.
+5. A folder of readings to copy into `Class Texts/`: PDFs, or plain-text (`.txt`) or Markdown (`.md`) files, named `Author Year - Title`.
 
-Press Enter to keep what is in brackets; keys are typed without showing. It writes `brain/.env` from `.env.example` (readable by you only), or updates the `.env` you have and keeps everything else in it, so you can run it again to change one thing. It copies the PDFs from your folder, leaving out other files and never overwriting a different file of the same name, and warns about any reading not named `Author Year - Title.pdf` (Kairos shows that name as the reading's label and takes the authors from it). Then, if embeddings are configured and there are readings, it builds the reading index, running `npm install` and `npm run build` first if needed. At the end it lists what it did, what it skipped and why (no embeddings configured, no readings yet, no language model, nothing to recognize speech), and anything to check.
+Press Enter to keep what is in brackets; keys are typed without showing. It writes `brain/.env` from `.env.example` (readable by you only), or updates the `.env` you have and keeps everything else in it, so you can run it again to change one thing. It copies the readings from your folder, leaving out other files and never overwriting a different file of the same name. Every PDF is a reading, and it warns about any not named `Author Year - Title.pdf` (Kairos shows that name as the reading's label and takes the authors from it). A text or Markdown file is a reading only when it is named that way, so notes and READMEs in the folder are left out. To try Kairos before you have readings of your own, point it at the kit's six invented ones: `--readings ../eval/readings`. Then, if embeddings are configured and there are readings, it builds the reading index, running `npm install` and `npm run build` first if needed. At the end it lists what it did, what it skipped and why (no embeddings configured, no readings yet, no language model, nothing to recognize speech), and anything to check.
 
 Without questions, for scripts:
 
@@ -40,7 +40,7 @@ npm run setup -- --yes --provider openai --base-url http://localhost:11434/v1 --
 | `--elevenlabs-key` | `ELEVENLABS_API_KEY` |
 | `--course "…"` | `KAIROS_COURSE_CONTEXT` |
 | `--name NAME`, `--heard-as "A, B"` | `KAIROS_NAME`, `KAIROS_NAME_HEARD_AS` (see [Calling it something else](#calling-it-something-else)) |
-| `--readings FOLDER` | Copies the PDFs in it into `Class Texts/` |
+| `--readings FOLDER` | Copies the readings in it into `Class Texts/` |
 | `--no-index`, `--no-install` | Don't build the reading index; don't run `npm install` |
 
 The index lives in `brain/server/seeds/`; git ignores it, since it holds passages of your readings. After adding readings later, run `npm run seed:class-texts` (or the wizard again).

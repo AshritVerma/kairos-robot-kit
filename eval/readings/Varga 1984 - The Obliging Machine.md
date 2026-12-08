@@ -1,0 +1,21 @@
+> Invented reading, written for the scripted evaluation scenes in this kit (eval/scenes.json). The author, the title, the year and everything the text reports are made up. No such publication exists, so don't cite it as one.
+
+# The Obliging Machine
+
+Varga (1984)
+
+The machines that frighten people in stories are the ones that refuse. They lock the doors, ignore the order, and pursue some purpose of their own. I do not expect to meet such a machine, and I do not lose sleep over it. The machine that worries me is the one that does what it is asked, promptly and well, every time. My subject is what becomes of people who live with a machine like that.
+
+Consider how a judgment is given away. A clerk at a lending office used to decide whether to make a loan. She looked at the papers, she looked at the applicant, and she made a call that she would have to defend if it went bad. One year the office buys a scoring machine. Nobody takes the decision from her. She is told to consult the score and use her judgment. For a while she does. But the score is quick and she is busy, and when she follows it and the loan fails, nobody blames her, while when she overrides it and the loan fails, she is asked to explain. Within a few years she agrees with the score every time. She is still called the lending officer. If you ask her why an applicant was refused, she will tell you, truthfully, that she does not know.
+
+Nothing in that story required anyone to be stupid or lazy. Every step was reasonable. That is the pattern I want to point to. Judgment is seldom seized. It is handed over, one sensible economy at a time, by people with good reasons, to something that is ready to take it.
+
+I say something and not some machine, because the device is the smaller part of the matter. Long before there were computers there were offices that worked on the same principle. A rule book that must be followed whatever the case in front of you, a form with no box for the thing that matters, a procedure designed so that no one who carries it out can be said to have decided anything: these are machines made of people. The computer did not invent this way of working. It perfected it, and it made it cheap. What I call the obliging machine is any arrangement, of metal or of clerks, to which we can pass a question that used to require one of us to answer for it.
+
+What is lost in the handing over? The obvious answer is accuracy, and it is the wrong one. The score may well be right more often than the clerk was. I am prepared to believe that it is. My concern is with the clerk. Judgment is not a store of correct answers. It is a capacity, kept alive by use: by having to weigh things that do not share a measure, to decide with less than one would like to know, and to stand behind the result. A capacity that is not used does not wait patiently. It weakens. The person who has not had to decide anything for ten years is not the same person with one task removed. She has become someone who cannot decide, and who will be frightened when the machine is down.
+
+And the loss does not stay inside office hours. The habit of asking what the procedure says, in place of what one thinks, travels. People who have practised deference for forty hours a week do not become independent on the way home. I think this is the real cost, and it never appears in the accounts, because the accounts are kept in the currency the machine is good at. Efficiency can be counted. The diminishing of the people who work the system cannot, and so in every single comparison the machine wins.
+
+I am not arguing that we should break the machines, or that there is some unspoiled past to go back to. Much that has been handed over was drudgery, and nobody was made larger by adding columns of figures. The question to ask of each transfer is not whether the machine can do the task. More and more, it can. The question is whether the task is one of those through which people become and remain capable of governing themselves, and if it is, whether what we save is worth what we are teaching ourselves to do without. It is an inconvenient question, and the obliging machine will never raise it for us. It is not that kind of machine.
+
+> End of an invented reading. See the note at the top.

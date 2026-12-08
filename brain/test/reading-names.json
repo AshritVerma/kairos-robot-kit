@@ -1,0 +1,27 @@
+{
+  "about": "File names in a readings folder, and whether each is a reading. The brain's loader (server/classTexts.ts) and the setup wizard (scripts/setup.mjs) each decide this; both tests read this list so the two can't drift apart.",
+  "readings": [
+    "Okafor 2022 - Why friendship matters for health.pdf",
+    "reading3.pdf",
+    "SCAN0001.PDF",
+    "Halvorsen 1987 - Words That Act.md",
+    "Varga 1984 - The Obliging Machine.txt",
+    "Lindqvist and Moreau 2000 - What people need.TXT",
+    "de la Cruz et al 1999b - Notes on listening.md",
+    "Okafor-Lind 2019 - Who Answers for the Machine.md"
+  ],
+  "others": [
+    "README.md",
+    "readme.txt",
+    "notes.txt",
+    "Halvorsen - Words That Act.md",
+    "1987 - Words That Act.md",
+    "Halvorsen 1987.txt",
+    "Halvorsen 1987 - .md",
+    "Halvorsen 1987-Words That Act.md",
+    "Varga 1984 - The Obliging Machine.docx",
+    "Varga 1984 - The Obliging Machine.md.bak",
+    "syllabus.html",
+    "Varga 1984 - The Obliging Machine"
+  ]
+}

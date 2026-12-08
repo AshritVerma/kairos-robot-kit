@@ -149,6 +149,26 @@ try {
     && about.includes('The device in the room turns what people say into text')
     && about.includes('What people say is sent to a model server on this computer')
     && !/Anthropic|AssemblyAI/.test(about), about.slice(about.indexOf('ABOUT YOU'), about.indexOf('ABOUT YOU') + 900));
+
+  // A reading uploaded as a file: Markdown and plain text as well as PDF.
+  const upload = async (filename, content) => {
+    const form = new FormData();
+    form.append('file', new Blob([content]), filename);
+    const res = await fetch(`http://127.0.0.1:${brainPort}/api/readings/upload`, { method: 'POST', body: form });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  };
+  const md = await upload('Halvorsen 1987 - Words That Act.md',
+    '# Words That Act\n\n> A note for readers.\n\nA promise is made by saying so, in the right circumstances, by someone who can afterwards be held to it.\n');
+  check('a Markdown reading can be uploaded, and is labelled by its name without the ending',
+    md.status === 200 && md.body.id === 'Halvorsen 1987 - Words That Act' && md.body.chunks >= 1, JSON.stringify(md));
+  const txt = await upload('Varga 1984 - The Obliging Machine.txt', 'Judgment is seldom seized. It is handed over, one sensible economy at a time.\n');
+  check('so can a plain-text one', txt.status === 200 && txt.body.id === 'Varga 1984 - The Obliging Machine' && txt.body.chunks >= 1, JSON.stringify(txt));
+  const listed = await fetch(`http://127.0.0.1:${brainPort}/api/rag/sources`).then((r) => r.json());
+  check('both are in the index as readings', ['Halvorsen 1987 - Words That Act', 'Varga 1984 - The Obliging Machine']
+    .every((n) => listed.sources.some((x) => x.name === n && x.source_type === 'reading' && x.chunks >= 1)), JSON.stringify(listed.sources));
+  const refusedFile = await upload('Varga 1984 - The Obliging Machine.docx', 'not text');
+  check('another kind of file is refused, with the kinds it takes',
+    refusedFile.status === 400 && /Only PDF, plain-text \(\.txt\) and Markdown \(\.md\) files are supported/.test(refusedFile.body.error ?? ''), JSON.stringify(refusedFile));
 } finally {
   await brain?.stop();
   await fake.close();

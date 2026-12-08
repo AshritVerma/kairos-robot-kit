@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import multer from 'multer';
 import Anthropic from '@anthropic-ai/sdk';
 import { CLASS_TRANSCRIPTS_SEED_PATH, ingestDocument, ingestPdf, isRagAvailable, isRagPopulated, loadSeedStore, loadStoreFromDisk, retrieveContext, saveStoreToDisk, store } from './rag.js';
-import { ensureClassTextsIngested } from './classTexts.js';
+import { ensureClassTextsIngested, readingTextFromFile, sourceNameFromFilename } from './classTexts.js';
 import { ensureClassTranscriptsIngested } from './classTranscripts.js';
 import { loadMomentsFromSeed, momentIndexStats } from './momentIndex.js';
 import { attachWsAudio, liveSessionOverview } from './wsAudio.js';
@@ -744,21 +744,24 @@ app.post('/api/readings/upload', upload.single('file'), async (req: Request, res
     res.status(400).json({ error: 'No file uploaded (expected multipart field "file").' });
     return;
   }
-  if (!file.originalname.toLowerCase().endsWith('.pdf')) {
-    res.status(400).json({ error: 'Only PDF files are supported' });
+  const isPdf = /\.pdf$/i.test(file.originalname);
+  if (!isPdf && !/\.(txt|md)$/i.test(file.originalname)) {
+    res.status(400).json({ error: 'Only PDF, plain-text (.txt) and Markdown (.md) files are supported' });
     return;
   }
   if (!isRagAvailable()) {
     res.status(501).json({ error: 'RAG is not available — no embeddings configured (OPENAI_API_KEY or KAIROS_EMBED_BASE_URL)' });
     return;
   }
-  const name = file.originalname.replace(/\.pdf$/i, '').trim();
+  const name = sourceNameFromFilename(file.originalname);
   if (store.isProtected(name)) {
     res.status(403).json({ error: `"${name}" is a built-in source and cannot be re-ingested.` });
     return;
   }
   try {
-    const result = await ingestPdf(name, file.buffer.toString('base64'), 'reading');
+    const result = isPdf
+      ? await ingestPdf(name, file.buffer.toString('base64'), 'reading')
+      : await ingestDocument(name, readingTextFromFile(file.originalname, file.buffer.toString('utf8')), 'reading');
     res.json({
       id: name,
       title: name,

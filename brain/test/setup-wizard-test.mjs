@@ -2,8 +2,8 @@
 /**
  * The setup wizard (scripts/setup.mjs, `npm run setup`), run without questions in
  * temporary folders: it writes .env from .env.example in place, readable by dotenv
- * and private to the user; copies readings and warns about names that aren't
- * "Author Year - Title.pdf"; updates an existing .env without losing anything; says
+ * and private to the user; copies readings (PDFs, and text or Markdown files named
+ * like a reading) and warns about names that aren't "Author Year - Title.pdf"; updates an existing .env without losing anything; says
  * what it skipped; and builds the reading index against a stand-in embeddings server.
  */
 import { spawn } from 'node:child_process';
@@ -41,7 +41,10 @@ try {
   writeFileSync(path.join(readings, 'Okafor 2022 - Why friendship matters for health.pdf'), minimalPdf('Friendship matters for health.'));
   writeFileSync(path.join(readings, 'Lindqvist and Moreau 2000 - What people need.pdf'), minimalPdf('Relatedness is a basic need.'));
   writeFileSync(path.join(readings, 'reading3.pdf'), minimalPdf('A reading with a poor name.'));
+  writeFileSync(path.join(readings, 'Halvorsen 1987 - Words That Act.md'), '# Words That Act\n\nSome utterances do things.\n');
+  writeFileSync(path.join(readings, 'Varga 1984 - The Obliging Machine.txt'), 'Judgment is handed over.\n');
   writeFileSync(path.join(readings, 'notes.txt'), 'not a reading');
+  writeFileSync(path.join(readings, 'README.md'), 'about this folder');
   const course = 'A seminar on friendship, loneliness and "social" robots # not a comment';
   const first = await setup([
     '--dir', brain, '--yes', '--provider', 'openai', '--base-url', 'http://localhost:11434/v1', '--model', 'llama3.1:8b',
@@ -61,8 +64,10 @@ try {
     && parsed.KAIROS_ASR === 'none' && parsed.KAIROS_EMBED_MODEL === 'nomic-embed-text' && parsed.KAIROS_COURSE_CONTEXT === course, JSON.stringify(parsed));
   check('only you can read it', process.platform === 'win32' || (statSync(envPath).mode & 0o777) === 0o600, (statSync(envPath).mode & 0o777).toString(8));
   const texts = readdirSync(path.join(brain, 'Class Texts')).sort();
-  check('the PDFs are copied, nothing else',
-    JSON.stringify(texts) === JSON.stringify(['Lindqvist and Moreau 2000 - What people need.pdf', 'Okafor 2022 - Why friendship matters for health.pdf', 'reading3.pdf']), texts.join(' | '));
+  check('the readings are copied: PDFs, and text or Markdown named like a reading; nothing else',
+    JSON.stringify(texts) === JSON.stringify(['Halvorsen 1987 - Words That Act.md', 'Lindqvist and Moreau 2000 - What people need.pdf',
+      'Okafor 2022 - Why friendship matters for health.pdf', 'Varga 1984 - The Obliging Machine.txt', 'reading3.pdf']), texts.join(' | '));
+  check('it says how many files it left out', /Copied 5 readings into Class Texts; 2 files that aren't readings were left out\./.test(first.out), first.out);
   const warned = [...first.out.matchAll(/! "(.+?)" isn't named "Author Year - Title\.pdf"/g)].map((m) => m[1]);
   check('it warns about a reading named the wrong way, and only that one', JSON.stringify(warned) === '["reading3.pdf"]', first.out);
   check('it says what it skipped', /Skipped:[\s\S]*the reading index \(--no-index\)/.test(first.out));
@@ -83,7 +88,24 @@ try {
     && parsed2.KAIROS_NAME === 'Robin' && parsed2.KAIROS_NAME_HEARD_AS === 'robyn, robbin'
     && /^KAIROS_NAME=Robin$/m.test(text2) && !/^# KAIROS_NAME=/m.test(text2) && !text2.includes('# Added by npm run setup'), text2);
   check('a key is reported as hidden, not shown', /KAIROS_LLM_API_KEY \(hidden\)/.test(second.out) && !second.out.includes('local-secret'));
-  check('a quoted folder is found; readings already there are not copied again', /Copied 0 readings into Class Texts \(3 already there\)/.test(second.out), second.out);
+  check('a quoted folder is found; readings already there are not copied again', /Copied 0 readings into Class Texts \(5 already there\)/.test(second.out), second.out);
+
+  // ── What counts as a reading: the same files the brain's loader takes (reading-names.json) ──
+  {
+    const names = JSON.parse(readFileSync(path.join(BRAIN_ROOT, 'test', 'reading-names.json'), 'utf8'));
+    const mixed = path.join(root, 'mixed');
+    const sorted = path.join(root, 'sorted');
+    mkdirSync(mixed);
+    mkdirSync(sorted);
+    for (const name of [...names.readings, ...names.others]) writeFileSync(path.join(mixed, name), `${name}\n`);
+    const run = await setup(['--dir', sorted, '--yes', '--readings', mixed, '--no-index']);
+    const copied = existsSync(path.join(sorted, 'Class Texts')) ? readdirSync(path.join(sorted, 'Class Texts')).sort() : [];
+    check('it copies exactly the files the brain will load as readings',
+      run.code === 0 && JSON.stringify(copied) === JSON.stringify([...names.readings].sort()), `${copied.join(' | ')}\n${run.out}`);
+    check('and counts the rest', run.out.includes(`Copied ${names.readings.length} readings into Class Texts; ${names.others.length} files that aren't readings were left out.`), run.out);
+    const warned2 = [...run.out.matchAll(/! "(.+?)" isn't named "Author Year - Title\.pdf"/g)].map((m) => m[1]).sort();
+    check('only a PDF can be a reading with a poor name', JSON.stringify(warned2) === JSON.stringify(['SCAN0001.PDF', 'reading3.pdf']), warned2.join(' | '));
+  }
 
   // ── Nothing to embed with ──
   const bare = path.join(root, 'bare');
@@ -122,6 +144,31 @@ try {
       embeds.length >= 1 && embeds.every((r) => r.body.model === 'fake-embed' && r.body.encoding_format === 'float' && r.headers.authorization === 'Bearer test-embed-key'),
       JSON.stringify(embeds.map((r) => [r.body.model, r.body.encoding_format, r.headers.authorization])));
     check('the summary came from the configured model', fake.chats().some((r) => r.body.model === 'fake-general' && r.headers.authorization === 'Bearer test-llm-key'));
+
+    // The kit's six sample readings (eval/readings), which are Markdown.
+    const samples = path.join(root, 'samples');
+    mkdirSync(samples);
+    const sampleRun = await setup([
+      '--dir', samples, '--yes', '--provider', 'openai', '--base-url', fake.url, '--model', 'fake-general', '--llm-key', 'test-llm-key',
+      '--embed-base-url', fake.url, '--embed-model', 'fake-embed', '--embed-key', 'test-embed-key', '--readings', path.join(BRAIN_ROOT, '..', 'eval', 'readings'),
+    ]);
+    check('the sample readings are copied without their README, and indexed',
+      sampleRun.code === 0 && /Copied 6 readings into Class Texts; 1 file that isn't a reading was left out\./.test(sampleRun.out)
+      && /Built the reading index/.test(sampleRun.out) && !/isn't named/.test(sampleRun.out), sampleRun.out);
+    const sampleSeedPath = path.join(samples, 'server', 'seeds', 'class-texts-store.json');
+    const sampleSeed = existsSync(sampleSeedPath) ? JSON.parse(readFileSync(sampleSeedPath, 'utf8')) : { chunks: [] };
+    const bySource = {};
+    for (const c of sampleSeed.chunks) (bySource[c.source] ??= []).push(c);
+    const labels = Object.keys(bySource).sort();
+    check('the index has the six, under "Author Year - Title"',
+      JSON.stringify(labels) === JSON.stringify(['Ferreira 1979 - The PENNY Experiment', 'Halvorsen 1987 - Words That Act', 'Lindqvist 2023 - Forged Persons',
+        'Moreau 2011 - Heard and Judged', 'Okafor-Lind 2019 - Who Answers for the Machine', 'Varga 1984 - The Obliging Machine']), labels.join(' | '));
+    check('each in several passages and with a summary',
+      labels.length === 6 && labels.every((l) => bySource[l].filter((c) => c.kind === 'full').length >= 3 && bySource[l].filter((c) => c.kind === 'distillation').length === 1),
+      labels.map((l) => `${l}: ${bySource[l].length}`).join(' | '));
+    check("each reading's first passage says it is invented, without Markdown marks",
+      labels.length === 6 && labels.every((l) => bySource[l].find((c) => c.id === `${l}::0`)?.text.startsWith('Invented reading, written for the scripted evaluation scenes')),
+      labels.map((l) => bySource[l][0]?.text.slice(0, 40)).join(' | '));
   } finally {
     await fake.close();
   }

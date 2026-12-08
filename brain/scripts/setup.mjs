@@ -25,7 +25,8 @@
  *   --course "TEXT"               your course in a sentence or two
  *   --name NAME                   what people call it in your room, if not Kairos (KAIROS_NAME)
  *   --heard-as "A, B"             other ways speech recognition writes that name (KAIROS_NAME_HEARD_AS)
- *   --readings FOLDER             copy the PDFs in this folder into Class Texts
+ *   --readings FOLDER             copy the readings in this folder into Class Texts (PDFs, and
+ *                                 .txt or .md files named "Author Year - Title")
  *   --no-index                    don't build the reading index
  *   --no-install                  don't run npm install, even if the index needs it
  *   --dir FOLDER                  set up this brain folder instead (for tests)
@@ -41,8 +42,11 @@ import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const BRAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-/** "Author Year - Title.pdf", as Class Texts/README.md asks. */
-const READING_NAME = /^\p{L}[^]*?\s(?:19|20)\d{2}[a-z]?\s+-\s+\S[^]*\.pdf$/iu;
+/** "Author Year - Title.pdf" (or .txt, .md), as Class Texts/README.md asks. */
+const READING_NAME = /^\p{L}[^]*?\s(?:19|20)\d{2}[a-z]?\s+-\s+\S[^]*\.(?:pdf|txt|md)$/iu;
+/** What counts as a reading, as server/classTexts.ts decides it: any PDF, and a text or
+ *  Markdown file named like a reading (so notes.txt and README.md are left alone). */
+const isReading = (name) => /\.pdf$/i.test(name) || (/\.(?:txt|md)$/i.test(name) && READING_NAME.test(name));
 const SECRET = /(KEY|TOKEN|SECRET|PASSWORD)$/;
 
 // ── Options ──────────────────────────────────────────────────────
@@ -196,14 +200,14 @@ function sameFile(a, b) {
   return sa.size === sb.size && readFileSync(a).equals(readFileSync(b));
 }
 
-/** Copy the PDFs in `from` into `to`; never overwrites a different file of the same name. */
+/** Copy the readings in `from` into `to`; never overwrites a different file of the same name. */
 function copyReadings(from, to, report) {
   if (!existsSync(from) || !statSync(from).isDirectory()) {
     report.problems.push(`No folder at ${from}, so no readings were copied.`);
     return;
   }
   const files = readdirSync(from, { withFileTypes: true }).filter((e) => e.isFile());
-  const pdfs = files.filter((e) => /\.pdf$/i.test(e.name)).map((e) => e.name).sort();
+  const pdfs = files.filter((e) => isReading(e.name)).map((e) => e.name).sort();
   mkdirSync(to, { recursive: true });
   let copied = 0;
   for (const name of pdfs) {
@@ -219,12 +223,12 @@ function copyReadings(from, to, report) {
   const others = files.length - pdfs.length;
   report.done.push(`Copied ${copied} reading${copied === 1 ? '' : 's'} into Class Texts` +
     (pdfs.length > copied ? ` (${pdfs.length - copied} already there)` : '') +
-    (others ? `; ${others} file${others === 1 ? ' that isn\'t a PDF was' : 's that aren\'t PDFs were'} left out` : '') + '.');
+    (others ? `; ${others} file${others === 1 ? ' that isn\'t a reading was' : 's that aren\'t readings were'} left out` : '') + '.');
 }
 
 function pdfsIn(dir) {
   try {
-    return readdirSync(dir).filter((n) => /\.pdf$/i.test(n)).sort();
+    return readdirSync(dir).filter(isReading).sort();
   } catch {
     return [];
   }
@@ -375,7 +379,7 @@ async function main() {
     set('KAIROS_NAME', opts.name);
     set('KAIROS_NAME_HEARD_AS', opts.heardAs);
     // A folder dragged into a terminal comes quoted, or with its spaces escaped.
-    const readings = (opts.readings ?? (interactive ? await ask.ask('\nA folder of readings (PDFs) to copy into Class Texts (Enter to skip)', '') : ''))
+    const readings = (opts.readings ?? (interactive ? await ask.ask('\nA folder of readings (PDFs, or text files named the same way) to copy into Class Texts (Enter to skip)', '') : ''))
       .trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\\ /g, ' ');
     ask.close();
 
@@ -412,7 +416,7 @@ async function main() {
       report.skipped.push('the reading index: no embeddings configured. Set OPENAI_API_KEY, or KAIROS_EMBED_BASE_URL and ' +
         'KAIROS_EMBED_MODEL, in .env, then run npm run seed:class-texts.');
     } else if (!pdfs.length) {
-      report.skipped.push('the reading index: Class Texts has no PDFs yet. Add them, then run npm run seed:class-texts.');
+      report.skipped.push('the reading index: Class Texts has no readings yet. Add them, then run npm run seed:class-texts.');
     } else {
       buildIndex(dir, values, opts, report);
       if (!can.llm) report.skipped.push('reading summaries in the index: no language model configured, so it has the full text only.');

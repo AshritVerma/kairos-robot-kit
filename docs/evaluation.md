@@ -5,6 +5,7 @@
 | File | What it is |
 |---|---|
 | `eval/scenes.json` | 14 scenes (S01 to S14), each with an id, a kind, an expectation and its lines, plus `course_context`, a short description of the invented readings |
+| `eval/readings/` | Those six invented readings written out in full, to index if you want the brain to have their text ([below](#the-readings-in-full)) |
 | `eval/conditions.json` | The conditions (A to E, P, T and F) and the environment variables each setting maps to |
 | `eval/run.mjs` | Plays scenes into one running brain and records everything to `<out>/<label>.events.jsonl` |
 | `eval/run-all.sh` | Starts one brain per condition and repetition, runs the scenes, stops the brains, scores the runs |
@@ -131,7 +132,21 @@ run,scene,line_id,code,text_sha1,source,note
 
 ## Making the paper's table with this kit
 
-Run `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran. The paper's own runs are not in this repository, because they quote a course's real readings.
+Run `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and, unless you index them ([below](#the-readings-in-full)), reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran. The paper's own runs are not in this repository, because they quote a course's real readings.
+
+
+## The readings in full
+
+By default the scenes give the brain only a paragraph about the readings (`course_context`). `eval/readings/` has the six readings themselves, about 800 words each, all invented and labelled so in their first and last lines. To run the scenes with the brain searching their text:
+
+```
+cd brain
+npm run setup -- --readings ../eval/readings     # copies them into Class Texts/ and builds the index
+```
+
+A brain started by `run-all.sh` loads whatever index `brain/server/seeds/` holds, so from then on its runs have the passages. Retrieval needs embeddings at run time too, and `KEYLESS=1` blanks the OpenAI key. Runs made with the index and runs made without it answer different questions: keep them in separate output folders and say which is which. To go back, delete the six files from `brain/Class Texts/` and run `npm run seed:class-texts -- --force`.
+
+`brain/test/readings-test.mjs` keeps the readings in step with the scenes: the same authors and titles, and the claims the scenes rely on, such as the argument Ana gets backwards in S12.
 
 ## Simulated seminars (optional)
 

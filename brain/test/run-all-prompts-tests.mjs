@@ -29,6 +29,7 @@ const tests = [
   ['a name of its own', 'agent-name-test.mjs'],
   ['evaluation runs', 'eval-recorder-test.mjs'],
   ['what a session used: tokens by model, prices', 'usage-test.mjs'],
+  ['readings as files, and the six sample readings', 'readings-test.mjs'],
 ];
 
 let failed = 0;

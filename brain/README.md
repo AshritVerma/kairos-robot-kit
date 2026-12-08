@@ -31,7 +31,7 @@ Without any keys the server still starts: it hears nothing and answers with a fa
 
 - `KAIROS_COURSE_CONTEXT` (or `POST /api/session/context` with `{"course_context": "..."}`): a few sentences on the course, which Kairos reads before each decision.
 - `KAIROS_NAME` (optional): what people call it in your room, if not Kairos, with `KAIROS_NAME_HEARD_AS` for other ways speech recognition writes that name. It answers to that name, uses it for itself and tells its clients ([../docs/setup.md](../docs/setup.md#calling-it-something-else)).
-- `Class Texts/`: the readings, as PDFs named `Author Year - Title.pdf`. Build the passage index once with `npm run seed:class-texts`, or upload readings while the server runs (`POST /api/readings/upload`).
+- `Class Texts/`: the readings, named `Author Year - Title`, as PDFs or as plain-text (`.txt`) or Markdown (`.md`) files. Build the passage index once with `npm run seed:class-texts`, or upload readings while the server runs (`POST /api/readings/upload`, one file in the field `file`). Six invented sample readings are in [../eval/readings](../eval/readings).
 - `Class Transcripts/` (optional): transcripts of your own past sessions, then `npm run seed:class-transcripts` and `npm run seed:moments`. Only use transcripts you have permission to use.
 
 ## HTTP endpoints

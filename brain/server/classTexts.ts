@@ -12,10 +12,37 @@ import { DISTILL_MODEL, replyOptions } from './models.js';
 import { createLlmClient } from './llm.js';
 
 /**
- * Directory containing permanent class readings. Every PDF here becomes a built-in,
- * non-deletable RAG source on boot (full-text chunks + one Claude-generated distillation).
+ * Directory containing permanent class readings. Every reading here becomes a built-in,
+ * non-deletable RAG source on boot (full-text chunks + one model-generated distillation).
+ * A reading is a PDF, or a plain-text (.txt) or Markdown (.md) file named
+ * "Author Year - Title": other text files, such as this folder's README.md, are not readings.
  */
 export const CLASS_TEXTS_DIR = path.resolve(process.cwd(), 'Class Texts');
+
+/** "Author Year - Title", without the extension (scripts/setup.mjs checks names the same way). */
+const NAMED_LIKE_A_READING = /^\p{L}[^]*?\s(?:19|20)\d{2}[a-z]?\s+-\s+\S/iu;
+const READING_FILE = /^(.*)\.(pdf|txt|md)$/i;
+
+/** Whether a file in the readings folder is a reading: any PDF, and text or Markdown named like one. */
+export function isReadingFile(filename: string): boolean {
+  const m = READING_FILE.exec(filename);
+  if (!m) return false;
+  return m[2].toLowerCase() === 'pdf' || NAMED_LIKE_A_READING.test(m[1].trim());
+}
+
+/**
+ * The text of a plain-text or Markdown reading. Markdown is kept as written apart from
+ * the marks that would otherwise sit in the passages Kairos retrieves: heading and
+ * block-quote marks at the start of a line, and comments.
+ */
+export function readingTextFromFile(filename: string, raw: string): string {
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (!/\.md$/i.test(filename)) return text;
+  return text
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, '');
+}
 
 /**
  * Filenames that produced empty text on a previous ingestion attempt (typically
@@ -58,14 +85,37 @@ async function saveSkipList(skip: Set<string>): Promise<void> {
 const DISTILL_MAX_INPUT_CHARS = 80_000; // ~20k tokens of source text is plenty for a distillation.
 const DISTILL_MAX_TOKENS = 1024;
 
-function sourceNameFromFilename(filename: string): string {
-  return filename.replace(/\.pdf$/i, '').trim();
+export function sourceNameFromFilename(filename: string): string {
+  return filename.replace(/\.(pdf|txt|md)$/i, '').trim();
 }
 
-async function listClassTextPdfs(): Promise<string[]> {
+/**
+ * The readings in a folder listing, sorted. Two files that would carry the same label
+ * ("A 2020 - T.pdf" and "A 2020 - T.md") are one reading: the first is kept and the
+ * other is named in `shadowed`.
+ */
+export function readingFilesIn(entries: string[]): { files: string[]; shadowed: string[] } {
+  const files: string[] = [];
+  const shadowed: string[] = [];
+  const seen = new Set<string>();
+  for (const name of entries.filter(isReadingFile).sort()) {
+    const label = sourceNameFromFilename(name).toLowerCase();
+    if (seen.has(label)) shadowed.push(name);
+    else {
+      seen.add(label);
+      files.push(name);
+    }
+  }
+  return { files, shadowed };
+}
+
+async function listClassTextFiles(): Promise<string[]> {
   try {
-    const entries = await readdir(CLASS_TEXTS_DIR);
-    return entries.filter((name) => /\.pdf$/i.test(name)).sort();
+    const { files, shadowed } = readingFilesIn(await readdir(CLASS_TEXTS_DIR));
+    for (const name of shadowed) {
+      console.warn(`[ClassTexts] "${name}" has the same name as another reading in the folder apart from its ending; leaving it out.`);
+    }
+    return files;
   } catch (err: any) {
     if (err.code === 'ENOENT') {
       console.log(`[ClassTexts] Directory not found at ${CLASS_TEXTS_DIR} — skipping.`);
@@ -139,7 +189,7 @@ export type EnsureOptions = {
 };
 
 /**
- * Scan the Class Texts folder and ensure every PDF is embedded into the store as a
+ * Scan the Class Texts folder and ensure every reading is embedded into the store as a
  * built-in, non-deletable source. Missing sources are chunked, distilled, and embedded.
  * When writeSeed is true, the resulting built-in chunks are written back to the seed file
  * so a fresh clone can boot offline without re-embedding.
@@ -150,12 +200,12 @@ export async function ensureClassTextsIngested(opts: EnsureOptions = {}): Promis
 }> {
   const { writeSeed = false, forceRebuild = false } = opts;
 
-  const filenames = await listClassTextPdfs();
+  const filenames = await listClassTextFiles();
   if (filenames.length === 0) {
     return { ingested: [], skipped: [] };
   }
 
-  // Files we've previously tried to extract and got empty text from (scanned PDFs).
+  // Files we've previously tried to extract and got empty text from (scanned PDFs, empty text files).
   // Skipped silently unless `forceRebuild` is set so retries are explicit.
   const emptySkip = forceRebuild ? new Set<string>() : await loadSkipList();
 
@@ -176,7 +226,7 @@ export async function ensureClassTextsIngested(opts: EnsureOptions = {}): Promis
     if (emptySkip.size > 0) {
       console.log(
         `[ClassTexts] All ${filenames.length} readings either ingested or on the skip list ` +
-        `(${emptySkip.size} previously yielded no text — likely scanned PDFs needing OCR).`,
+        `(${emptySkip.size} previously yielded no text — scanned PDFs needing OCR, or empty files).`,
       );
     } else {
       console.log(`[ClassTexts] All ${filenames.length} readings already in store.`);
@@ -201,15 +251,18 @@ export async function ensureClassTextsIngested(opts: EnsureOptions = {}): Promis
     const filePath = path.join(CLASS_TEXTS_DIR, filename);
     try {
       const buffer = await readFile(filePath);
-      const base64 = buffer.toString('base64');
-      const fullText = await extractPdfText(base64, filename);
+      const isPdf = /\.pdf$/i.test(filename);
+      const fullText = isPdf
+        ? await extractPdfText(buffer.toString('base64'), filename)
+        : readingTextFromFile(filename, buffer.toString('utf8'));
 
       if (!fullText.trim()) {
-        console.warn(
-          `[ClassTexts] No text extracted from "${filename}" — likely a scanned PDF. ` +
-          `Adding to skip list so we don't retry every boot. ` +
-          `OCR the PDF and delete data/class-texts-skip.json to retry.`,
-        );
+        console.warn(isPdf
+          ? `[ClassTexts] No text extracted from "${filename}" — likely a scanned PDF. ` +
+            `Adding to skip list so we don't retry every boot. ` +
+            `OCR the PDF and delete data/class-texts-skip.json to retry.`
+          : `[ClassTexts] "${filename}" is empty. Adding to skip list so we don't retry every boot. ` +
+            `Put its text in and delete data/class-texts-skip.json to retry.`);
         emptySkip.add(filename);
         skipListDirty = true;
         continue;

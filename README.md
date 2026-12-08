@@ -60,7 +60,7 @@ cd brain
 npm run setup
 ```
 
-The wizard asks for a language model (Anthropic, or any OpenAI-compatible server such as Ollama, LM Studio or vLLM), speech recognition (AssemblyAI in the brain, or none if the bridge recognizes speech itself), embeddings for the readings, an optional voice, and a sentence about your course. It copies your readings (PDFs named `Author Year - Title.pdf`) into `brain/Class Texts/` and builds the index Kairos searches when it drafts. Then `npm start`, or `docker compose up -d --build` from the top folder ([docs/setup.md](docs/setup.md), [docs/models.md](docs/models.md)).
+The wizard asks for a language model (Anthropic, or any OpenAI-compatible server such as Ollama, LM Studio or vLLM), speech recognition (AssemblyAI in the brain, or none if the bridge recognizes speech itself), embeddings for the readings, an optional voice, and a sentence about your course. It copies your readings (PDFs, or text or Markdown files, named `Author Year - Title`) into `brain/Class Texts/` and builds the index Kairos searches when it drafts. With no readings of your own yet, `npm run setup -- --readings ../eval/readings` loads six short invented ones ([eval/readings](eval/readings)). Then `npm start`, or `docker compose up -d --build` from the top folder ([docs/setup.md](docs/setup.md), [docs/models.md](docs/models.md)).
 
 By default the fast model (deciding on every line, the critic) is Claude Haiku 5.5, the speech model (everything Kairos says) Claude Opus 5.5, and the reading summaries Claude Sonnet 5.5.
 
@@ -207,7 +207,7 @@ node eval/simulate/seminar.mjs --port 8860 --topic confidant --turns 30 --condit
 |---|---|
 | `brain/` | The Node server: sense-making on every line, drafting, the critic, conditions and gates, the reading index, recording, reports, replays, the browser body (`public/`) and the setup wizard ([brain/README.md](brain/README.md)) |
 | `bridge/` | The Python bridge and its bodies, the phone remote, local speech recognition and voice tracking, rooms, and the rehearsal ([bridge/README.md](bridge/README.md)) |
-| `eval/` | Scripted scenes, conditions, the runner and scorer, simulated seminars |
+| `eval/` | Scripted scenes, six invented sample readings, conditions, the runner and scorer, simulated seminars |
 | `firmware/` | The DIY body's ESP32 firmware |
 | `docs/` | One guide per topic, linked above |
 | `scripts/` | The anonymity check and its pre-commit hook |
