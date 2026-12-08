@@ -39,10 +39,35 @@ npm run setup -- --yes --provider openai --base-url http://localhost:11434/v1 --
 | `--embed-base-url`, `--embed-model`, `--embed-key` | `KAIROS_EMBED_BASE_URL`, `KAIROS_EMBED_MODEL`, `KAIROS_EMBED_API_KEY` |
 | `--elevenlabs-key` | `ELEVENLABS_API_KEY` |
 | `--course "…"` | `KAIROS_COURSE_CONTEXT` |
+| `--name NAME`, `--heard-as "A, B"` | `KAIROS_NAME`, `KAIROS_NAME_HEARD_AS` (see [Calling it something else](#calling-it-something-else)) |
 | `--readings FOLDER` | Copies the PDFs in it into `Class Texts/` |
 | `--no-index`, `--no-install` | Don't build the reading index; don't run `npm install` |
 
 The index lives in `brain/server/seeds/`; git ignores it, since it holds passages of your readings. After adding readings later, run `npm run seed:class-texts` (or the wizard again).
+
+## Calling it something else
+
+The kit calls the participant Kairos, and so do people in the room: "Kairos, what do you think?" is how they call on it by voice. If your robot already has a name, or Kairos is hard to say in your language, give it another in `brain/.env`:
+
+```
+KAIROS_NAME=Robin
+KAIROS_NAME_HEARD_AS=robyn, robbin
+```
+
+| Setting | What it does |
+|---|---|
+| `KAIROS_NAME` | The name it answers to ("Robin, go ahead", "What do you think, Robin?"), the name it uses for itself, and a word speech recognition is told to expect. Up to 30 characters: letters, digits, spaces, hyphens, apostrophes and full stops. |
+| `KAIROS_NAME_HEARD_AS` | Other ways your speech recognition writes that name, separated by commas (up to 12). Each counts as the name. |
+
+The wizard sets both without asking: `npm run setup -- --yes --name Robin --heard-as "robyn, robbin"`.
+
+To find the other spellings, start a session, say the name a few times and read how the transcript writes it; the bridge prints every line it hears. A name of two words is heard with or without the gap (`Unit 7` covers "Unit-7" and "unit7"), and capitals don't matter. Accents do: for `Zoë`, list `zoe` if that is what your transcript shows.
+
+Choose a name nobody in your room opens a sentence with for another reason. "Will" or "May" would call on it by accident, and so would a single letter. A name of two or more syllables that is not an everyday word is easiest on people and on speech recognition.
+
+Only the brain needs the setting. It tells the bridge and the browser body its name when a session starts, and they follow: the phone remote's button reads **Call on Robin**, the rehearsal's built-in scene addresses Robin, and the logs and the after-class report use the name. The kit's own words stay as they are: settings begin with `KAIROS_` and commands with `kairos`.
+
+With a name of its own, the brain no longer answers to "Kairos". The kit's name comes with spellings tuned by hand to how speech recognition mishears it ("Kyros", "Cairo's"); a name of your own gets the spellings you list and no others. The scripted evaluation ([evaluation.md](evaluation.md)) always runs its brains as Kairos, because its scenes are written to that name.
 
 ## Running it with Node
 

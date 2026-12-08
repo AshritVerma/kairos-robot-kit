@@ -131,6 +131,7 @@
     $('label').textContent = s.label || '–';
     $('last-line').textContent = s.last_line || '–';
     $('call_on').classList.toggle('ready', Boolean(s.hand));
+    $('call_on').textContent = `Call on ${s.name || 'Kairos'}`;  // the name the brain goes by
     const mute = $('mute');
     mute.textContent = s.muted ? 'Unmute mic' : 'Mute mic';
     mute.dataset.action = s.muted ? 'unmute' : 'mute';

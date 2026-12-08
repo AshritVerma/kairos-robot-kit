@@ -87,7 +87,7 @@ The two moves from the earlier version: invite (a finished personal story gets a
 
 ## GET /api/session
 
-As before, for the newest open session (`session_id`, `state`, `has_thread` and the rest), plus `settings` (the server's defaults when no session is open), `balance`, and `sessions`: every open session with its settings, `raise_threshold_now` (with the drift auditor's changes), `balance`, the number of nods (`acknowledged`) and of moves held back by each rule (`gated`).
+As before, for the newest open session (`session_id`, `state`, `has_thread` and the rest), plus `name` (what the participant is called, with `heard_as` if it has a name of its own), `settings` (the server's defaults when no session is open), `balance`, and `sessions`: every open session with its settings, `raise_threshold_now` (with the drift auditor's changes), `balance`, the number of nods (`acknowledged`) and of moves held back by each rule (`gated`).
 
 ## Testing without API keys
 

@@ -63,6 +63,25 @@ test('with KAIROS_TOKEN set, the runner gets into a brain that asks for it', asy
   }
 });
 
+test('a brain that goes by another name is pointed out: the scenes call on Kairos', async () => {
+  delete process.env.KAIROS_TOKEN;
+  const named = await startFakeBrain({ port: PORT, name: 'Robin' });
+  try {
+    const rows = rowsOf(await runAll(options(named, 'named')));
+    assert.equal(rows[0].warnings.length, 1);
+    assert.match(rows[0].warnings[0], /this brain goes by "Robin" \(its KAIROS_NAME\), but the scenes call on Kairos/);
+    assert.equal(rows[0].course_context_set, true, 'that warning is not about the course context');
+  } finally {
+    await named.close();
+  }
+  const plain = await startFakeBrain({ port: PORT });
+  try {
+    assert.deepEqual(rowsOf(await runAll(options(plain, 'plain')))[0].warnings, []);
+  } finally {
+    await plain.close();
+  }
+});
+
 test('without it, the run says what the brain wants instead of only failing', async () => {
   const brain = await startFakeBrain({ port: PORT, token: TOKEN });
   delete process.env.KAIROS_TOKEN;

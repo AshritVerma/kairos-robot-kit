@@ -15,7 +15,7 @@ A brain started with `KAIROS_TOKEN` opens a session only for a client that sends
 | `{"type":"utterance","text":"…","speaker":"Voice 2","start_ms":0,"end_ms":1200}` | A finished line from the client's own speech recognition (`--asr whisper`, [local-speech.md](local-speech.md)); accepted only when the session started with `"asr":"client"` (others get an `error`), and handled like a line the brain recognized. `speaker` is optional (default: the current speaker label); times are milliseconds since the client started listening. |
 | `{"type":"set_speaker","label":"Voice 2"}` | Who is speaking now, as an anonymous label; later lines get it until it changes. The bridge's `--track-voices` sends it when the voice changes. |
 | `{"type":"condition","body":"jibo","voice":"robot","body_description":"you speak through …"}` | What Kairos speaks through, and in whose voice (`robot` for the body's own text-to-speech, `elevenlabs` for Kairos's synthesized voice, `browser` for the browser's). `body_description` is one sentence the brain uses when asked what Kairos is. Optional per-session settings: `label`, `acknowledge`, `disclosure_policy`, `timing_gate`, `min_gap_s`, `raise_threshold`, `language`, `balance`, `friction_moves` ([conditions.md](conditions.md)); one left out keeps its value, `null` restores the default. The brain answers with `condition_ack`. |
-| `{"type":"call_on"}` | A person called on Kairos (a button, a key). Saying "Hey Kairos, …" works too; the brain hears that itself. |
+| `{"type":"call_on"}` | A person called on Kairos (a button, a key). Saying "Hey Kairos, …" works too (or the name the brain goes by, see `ready`); the brain hears that itself. |
 | `{"type":"dismiss"}` | Lower the hand / drop the current thought. |
 | `{"type":"repeat"}` | Say the last line again (no model call). |
 | `{"type":"playback","state":"start|end|stopped","line_id":3,"voice":"robot","client_t":…}` | When the body actually started, finished or was cut off saying a line (for recorded runs). |
@@ -28,7 +28,7 @@ A brain started with `KAIROS_TOKEN` opens a session only for a client that sends
 
 | Message | Meaning |
 |---|---|
-| `{"type":"ready"}` | The session is running. |
+| `{"type":"ready","name":"Kairos"}` | The session is running. `name` is what the participant is called: Kairos, or the brain's `KAIROS_NAME` ([setup.md](setup.md#calling-it-something-else)). With a name of its own, `"heard_as":["robyn","robbin"]` lists the other spellings that count as the name (`KAIROS_NAME_HEARD_AS`). A client uses them for what it shows ("Call on Robin") and, if it wants to show a thinking cue after the wake word, to know which lines open with the name; the brain alone decides when it answers. |
 | `{"type":"state","state":"idle|listening|thinking|hand_raised|speaking"}` | What Kairos is doing. `thinking` also happens while it weighs a thought on its own; the bridge shows a thinking cue only after a call-on or the wake word. |
 | `{"type":"utterance","speaker":"Student","text":"…","start_ms":0,"end_ms":1200}` | A finalized line of the room's transcript. |
 | `{"type":"thread","hook":"…","angle":"challenge|surface|question|connect","preview":"…"}` | Kairos raised its hand, with what it wants to raise. With the friction moves on, `angle` can also be `invite` or `counter`. |

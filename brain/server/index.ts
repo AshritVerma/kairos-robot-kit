@@ -13,6 +13,7 @@ import { ensureClassTranscriptsIngested } from './classTranscripts.js';
 import { loadMomentsFromSeed, momentIndexStats } from './momentIndex.js';
 import { attachWsAudio, liveSessionOverview } from './wsAudio.js';
 import { describeAccess, guardApi, listenHost, originListed } from './access.js';
+import { AGENT_NAME, HEARD_AS, IS_DEFAULT_NAME, nameForClients } from './agentName.js';
 import { generateFillerAudio } from './speaking.js';
 import { FAST_MODEL, GENERAL_MODEL, SPEECH_MODEL, replyOptions } from './models.js';
 import { createLlmClient, describeLlm, llmWarnings } from './llm.js';
@@ -305,7 +306,7 @@ app.post('/api/contribution/check', async (req: Request, res: Response) => {
 
   discussionParts.push(
     '',
-    'Decide if Kairos should signal it has something worth exploring right now.',
+    `Decide if ${AGENT_NAME} should signal it has something worth exploring right now.`,
     'The live conversation is your primary material. Invoke a reading or past discussion only if the connection is genuinely illuminating — but a strong contribution can stand on the discussion alone.',
     'Return strict JSON with keys: shouldSpeak (boolean), rationale (string), confidence (number 0-1), suggestedAngle (string).'
   );
@@ -515,10 +516,10 @@ app.post('/api/intent-check', async (req: Request, res: Response) => {
       model: anthropicCheckModel,
       ...replyOptions(anthropicCheckModel, 10),
       system: [
-        'You monitor a live classroom transcript for commands addressed to an AI named Kairos.',
+        `You monitor a live classroom transcript for commands addressed to an AI named ${AGENT_NAME}.`,
         'Reply with exactly one word — no punctuation, no explanation:',
-        '  speak  — someone is inviting or commanding Kairos to contribute, respond, or go ahead',
-        '  null   — Kairos is mentioned but no command is being given, or Kairos is being discussed'
+        `  speak  — someone is inviting or commanding ${AGENT_NAME} to contribute, respond, or go ahead`,
+        `  null   — ${AGENT_NAME} is mentioned but no command is being given, or ${AGENT_NAME} is being discussed`
       ].join('\n'),
       messages: [{ role: 'user', content: `Last words spoken: "${text}"` }]
     });
@@ -796,6 +797,7 @@ app.get('/api/session', (_req: Request, res: Response) => {
   const { sessions, defaults } = liveSessionOverview();
   const current = sessions.at(-1);
   res.json({
+    ...nameForClients(),
     session_id: current?.session_id ?? `session_${Math.floor(_sessionStartedAt / 1000)}`,
     state: current?.state ?? 'idle',
     elapsed_minutes: current?.elapsed_minutes ?? Math.round(((Date.now() - _sessionStartedAt) / 60000) * 10) / 10,
@@ -992,7 +994,7 @@ app.post('/api/paper/generate', async (req: Request, res: Response) => {
       model: anthropicModel,
       ...replyOptions(anthropicModel, 8192),
       system: [
-        'You are Kairos, the scholarly voice of a semester-long seminar. Your job is to maintain an evolving working paper that grows and improves with each class session.',
+        `You are ${AGENT_NAME}, the scholarly voice of a semester-long seminar. Your job is to maintain an evolving working paper that grows and improves with each class session.`,
         '',
         'THE PAPER\'S PURPOSE:',
         '- It is a living academic document connecting all ideas, readings, and discussions across the entire semester.',
@@ -1003,7 +1005,7 @@ app.post('/api/paper/generate', async (req: Request, res: Response) => {
         '- Title: a working title that evolves as the semester\'s themes crystallize.',
         '- Abstract: 3–5 sentences capturing the paper\'s current state and direction.',
         '- Thematic sections (not organized by week, but by intellectual threads that emerge across readings and discussions).',
-        '- Each section should weave together: key arguments from the readings, the most meaningful contributions from class discussions (attributed as "a student observed..." or "the class debated..."), and Kairos\'s own connections and provocations.',
+        `- Each section should weave together: key arguments from the readings, the most meaningful contributions from class discussions (attributed as "a student observed..." or "the class debated..."), and ${AGENT_NAME}'s own connections and provocations.`,
         '- A "Threads to Watch" section at the end: unresolved questions, emerging tensions, ideas that surfaced but were not fully explored.',
         '',
         'HOW TO UPDATE:',
@@ -1122,6 +1124,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 const host = listenHost();
 httpServer.listen(port, host, async () => {
   for (const line of describeAccess(port)) console.log(line);
+  if (!IS_DEFAULT_NAME) {
+    console.log(`[Name] The participant is called ${AGENT_NAME}${HEARD_AS.length ? ` (also heard as: ${HEARD_AS.join(', ')})` : ''}.`);
+  }
   console.log(`[Models] ${describeLlm()} (fast ${FAST_MODEL}, speech ${SPEECH_MODEL}, general ${GENERAL_MODEL}); ${describeEmbeddings()}`);
   for (const warning of llmWarnings([FAST_MODEL, SPEECH_MODEL, GENERAL_MODEL])) console.warn(warning);
   // Restore the RAG index from last session

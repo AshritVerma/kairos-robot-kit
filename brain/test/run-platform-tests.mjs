@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Tests for swappable models, client-side speech recognition, setup, session
- * reports, privacy in recordings and who can reach the brain. None needs an API key: model servers are
- * stand-ins started here. Needs `npm run build` first.
+ * reports, privacy in recordings, who can reach the brain and a name of its own. None needs an API key:
+ * model servers are stand-ins started here. Needs `npm run build` first.
  *
  *   node test/run-platform-tests.mjs        PORT=8820 node test/run-platform-tests.mjs
  *
@@ -26,6 +26,7 @@ const tests = [
   ['who can reach the brain: this computer, other websites, the token', 'access-test.mjs'],
   ['end to end: OpenAI-compatible models, client speech recognition', 'e2e-openai-provider-test.mjs'],
   ['end to end: keyless brain, recorded run, report', 'e2e-keyless-report-test.mjs'],
+  ['end to end: a brain that goes by another name', 'named-brain-test.mjs'],
 ];
 
 let failed = 0;

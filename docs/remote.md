@@ -13,7 +13,7 @@ Open the printed link on the phone (send it to yourself, or type it once and boo
 
 - What Kairos is doing, large and colored: Listening, Hand up (with what it wants to raise), Thinking, Speaking.
 - "Recording transcript" while the brain records the session; whether the microphone is muted; the session state; the anonymous voice speaking now (with `--track-voices`); the condition label; Kairos's last line.
-- Buttons: **Call on Kairos** (lit when the hand is up), Dismiss, Say again, Stop talking, Mute/Unmute mic, End/Start session (ending asks first).
+- Buttons: **Call on Kairos** (lit when the hand is up; it reads the brain's own name if it has one, `KAIROS_NAME`), Dismiss, Say again, Stop talking, Mute/Unmute mic, End/Start session (ending asks first).
 
 Any number of phones can be open at once; they all see the same status.
 
@@ -32,7 +32,7 @@ The page talks to the bridge over one WebSocket, `ws://<bridge>:PORT/ws?t=TOKEN`
 | bridge → remote | `{"type":"status","status":{...}}` on connect and on every change |
 | bridge → remote | `{"type":"error","message":"..."}` for an unknown action |
 
-`status` is `Bridge.status()`: `session` (stopped, connecting, running, reconnecting), `state` (the brain's), `cue` (listening, hand, thinking, speaking), `hand`, `hook`, `talking`, `recording`, `muted`, `speaker`, `last_line`, `label`, `asr`, `body`. In Python, `Bridge.watch(fn)` calls `fn()` whenever it may have changed; `kairos_bridge.remote.Remote(bridge, port)` is the server itself.
+`status` is `Bridge.status()`: `name` (what the participant is called, from the brain), `session` (stopped, connecting, running, reconnecting), `state` (the brain's), `cue` (listening, hand, thinking, speaking), `hand`, `hook`, `talking`, `recording`, `muted`, `speaker`, `last_line`, `label`, `asr`, `body`. In Python, `Bridge.watch(fn)` calls `fn()` whenever it may have changed; `kairos_bridge.remote.Remote(bridge, port)` is the server itself.
 
 ## Tests
 

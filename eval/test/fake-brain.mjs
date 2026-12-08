@@ -1,6 +1,6 @@
-// A stand-in brain for the harness tests: an HTTP server with /api/health and
-// /api/session/context, and a minimal WebSocket endpoint (text frames only)
-// that follows a script. No dependencies.
+// A stand-in brain for the harness tests: an HTTP server with /api/health,
+// /api/session (its name) and /api/session/context, and a minimal WebSocket
+// endpoint (text frames only) that follows a script. No dependencies.
 //
 // Behaviour per injected line:
 //   contains "RAISE" -> thinking, a thread, hand_raised (decision recorded with confidence 0.8)
@@ -137,6 +137,11 @@ export async function startFakeBrain(opts = {}) {
         res.setHeader('content-type', 'application/json');
         res.end('{"ok":true}');
       });
+      return;
+    }
+    if (req.url === '/api/session' && req.method === 'GET') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ name: opts.name ?? 'Kairos', state: 'idle' }));
       return;
     }
     res.statusCode = 404;

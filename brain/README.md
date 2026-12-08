@@ -30,6 +30,7 @@ Without any keys the server still starts: it hears nothing and answers with a fa
 ## Your course
 
 - `KAIROS_COURSE_CONTEXT` (or `POST /api/session/context` with `{"course_context": "..."}`): a few sentences on the course, which Kairos reads before each decision.
+- `KAIROS_NAME` (optional): what people call it in your room, if not Kairos, with `KAIROS_NAME_HEARD_AS` for other ways speech recognition writes that name. It answers to that name, uses it for itself and tells its clients ([../docs/setup.md](../docs/setup.md#calling-it-something-else)).
 - `Class Texts/`: the readings, as PDFs named `Author Year - Title.pdf`. Build the passage index once with `npm run seed:class-texts`, or upload readings while the server runs (`POST /api/readings/upload`).
 - `Class Transcripts/` (optional): transcripts of your own past sessions, then `npm run seed:class-transcripts` and `npm run seed:moments`. Only use transcripts you have permission to use.
 
@@ -38,7 +39,7 @@ Without any keys the server still starts: it hears nothing and answers with a fa
 | Endpoint | What it does |
 |---|---|
 | `GET /api/health` | Liveness check |
-| `GET /api/session`, `POST /api/reset` | The current session's state; reset it |
+| `GET /api/session`, `POST /api/reset` | The current session's state, with the `name` the participant goes by; reset it |
 | `GET`/`POST /api/session/context` | Read or set the course description |
 | `GET /api/session/drift-config` | The raise threshold and the auditor's settings |
 | `GET /api/readings`, `POST /api/readings/upload`, `DELETE /api/readings/:id` | Manage readings |
@@ -57,7 +58,7 @@ npm run eval:replay -- <run> [--speed 2] [--env KAIROS_RAISE_THRESHOLD=0.6]   # 
 npm run eval:compare -- <runA> <runB>                                        # what each Kairos did, side by side
 ```
 
-A replay types what people said back in at the pace they said it, so a change to the prompts or settings can be judged against a real session.
+A replay types what people said back in at the pace they said it, so a change to the prompts or settings can be judged against a real session. The fresh Kairos goes by the name the session was recorded under (`KAIROS_NAME`), so the lines that called on it still do.
 
 ## Tests
 

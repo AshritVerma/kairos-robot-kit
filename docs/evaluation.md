@@ -47,7 +47,7 @@ To play scenes into a brain that is already running:
 node eval/run.mjs --port 8787 --condition E --label E_r1 --out eval/runs/mine [--only S07,S08] [--brain-eval-dir brain/data/eval-runs]
 ```
 
-If that brain was started with `KAIROS_TOKEN`, set the same `KAIROS_TOKEN` for the runner. The brains `run-all.sh` starts listen on this computer only and ask for none.
+If that brain was started with `KAIROS_TOKEN`, set the same `KAIROS_TOKEN` for the runner. The brains `run-all.sh` starts listen on this computer only and ask for none. The scenes call on Kairos by that name, so `run-all.sh` starts its brains without `KAIROS_NAME`; the runner warns if a brain you started yourself goes by another name ([setup.md](setup.md#calling-it-something-else)).
 
 What the runner does, per scene:
 

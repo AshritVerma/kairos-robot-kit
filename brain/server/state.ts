@@ -7,6 +7,7 @@
  * WebSocket per session. Multi-client broadcast is not modelled here yet.
  */
 
+import { AGENT_NAME } from './agentName.js';
 import { SpeakerBalance } from './balance.js';
 import { effectiveSettings, type ConditionRequest, type ConditionSettings } from './conditions.js';
 
@@ -255,13 +256,13 @@ export class SessionState {
   }
 
   /** The last `maxLines` lines from the last `lastSeconds`, each starting with
-   *  its speaker ("Kairos" for Kairos's own lines). */
+   *  its speaker (its name, "Kairos" unless KAIROS_NAME says otherwise, for its own lines). */
   recentLines(lastSeconds = 30, maxLines = 4): string {
     const cutoff = Date.now() - lastSeconds * 1000;
     return this.utterances
       .filter((u) => this.startedAt + u.endMs >= cutoff)
       .slice(-maxLines)
-      .map((u) => `${u.source === 'kairos' ? 'Kairos' : u.speaker}: ${u.text}`)
+      .map((u) => `${u.source === 'kairos' ? AGENT_NAME : u.speaker}: ${u.text}`)
       .join('\n');
   }
 

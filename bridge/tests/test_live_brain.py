@@ -27,7 +27,8 @@ async def test_wake_word_question_reaches_the_body():
             break
         await asyncio.sleep(0.05)
     assert bridge.session_state == "running"
-    await bridge.inject("Hey Kairos, what did the reading say about trust?", "Leo")
+    # Addressed by the name the brain goes by: Kairos, or its KAIROS_NAME, which it gave when the session started.
+    await bridge.inject(f"Hey {bridge.agent_name}, what did the reading say about trust?", "Leo")
     for _ in range(200):
         if body.said:
             break

@@ -8,6 +8,7 @@
  * Mirrors `an earlier prototype:backend/ingestion.py`.
  */
 
+import { AGENT_NAME } from './agentName.js';
 import { StreamingClient, resolveAsrConfig, type AsrConfig } from './assemblyaiV3.js';
 import { courseReadingNames } from './rag.js';
 import type { Utterance } from './state.js';
@@ -33,7 +34,7 @@ export function readingAuthorNames(readingNames: string[]): string[] {
   return [...names];
 }
 
-/** Kairos's name, so "Kairos" isn't heard as "Cairo's" or "chiros"; any comma-separated terms in
+/** Its name (Kairos, or KAIROS_NAME), so "Kairos" isn't heard as "Cairo's" or "chiros"; any comma-separated terms in
  *  KAIROS_ASR_KEYTERMS; and the readings' authors, so their names are spelled the way the
  *  readings spell them (KAIROS_ASR_AUTHOR_KEYTERMS=0 leaves the authors out). */
 export function transcriptionKeyterms(readingNames: string[] = courseReadingNames()): string[] {
@@ -42,7 +43,7 @@ export function transcriptionKeyterms(readingNames: string[] = courseReadingName
     .map((t) => t.trim())
     .filter(Boolean);
   const authors = process.env.KAIROS_ASR_AUTHOR_KEYTERMS === '0' ? [] : readingAuthorNames(readingNames);
-  return [...new Set(['Kairos', 'Hey Kairos', ...extra, ...authors])]
+  return [...new Set([AGENT_NAME, `Hey ${AGENT_NAME}`, ...extra, ...authors])]
     .filter((t) => t.length <= MAX_KEYTERM_LENGTH)
     .slice(0, MAX_KEYTERMS);
 }

@@ -21,9 +21,34 @@
   const AUDIO_WAIT_MS = 300; // how long a line waits for the brain's MP3 before the browser voice says it
   const RECONNECT_MS = 2000;
   const DEFAULT_NOTICE = "I'm keeping a transcript of this session, not audio.";
-  // Must match _NAME_ALTS in server/wakeWord.ts (and NAME_ALTS in the bridge).
+  // What the participant is called: Kairos, unless the brain says in `ready` that it goes by
+  // another name (its KAIROS_NAME), with the spellings it is also heard as.
+  const DEFAULT_NAME = 'Kairos';
+  // Must match _DEFAULT_NAME_ALTS in server/wakeWord.ts (and NAME_ALTS in the bridge).
   const NAME_ALTS = String.raw`kairos|kai[\s-]*ros+|ky[\s-]*ros+|kyros|kiros|kyr[ou]s|karos|keros|cairo'?s?|chi[\s-]*ros|chiros`;
-  const WAKE_RE = new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:${NAME_ALTS})\b`, 'i');
+  const DEFAULT_WAKE_RE = new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:${NAME_ALTS})\b`, 'i');
+  let WAKE_RE = DEFAULT_WAKE_RE;
+  // One spelling as speech recognition may write it: its words, with or without spaces or
+  // hyphens between them, an apostrophe straight or curly. The same rule as the brain's
+  // (server/agentName.ts); test/name-cases.json holds both to it.
+  // A spelling with no letter or digit is nothing anyone could say, and gives ''.
+  const spokenPattern = (spelling) => (/[\p{L}\p{N}]/u.test(spelling) ? spelling.split(/[\s-]+/).filter(Boolean)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/'/g, "['\u2019]")).join(String.raw`[\s-]*`) : '');
+
+  function followName(ready) {
+    const name = typeof ready.name === 'string' ? ready.name.replace(/\s+/g, ' ').trim().slice(0, 30) : '';
+    const heardAs = Array.isArray(ready.heard_as) ? ready.heard_as.filter((x) => typeof x === 'string').slice(0, 12) : [];
+    if (!spokenPattern(name) || name.toLowerCase() === DEFAULT_NAME.toLowerCase()) {
+      S.name = DEFAULT_NAME;
+      WAKE_RE = DEFAULT_WAKE_RE;
+    } else {
+      const alts = [name, ...heardAs].map(spokenPattern).filter(Boolean).sort((a, b) => b.length - a.length).join('|');
+      S.name = name;
+      WAKE_RE = new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:${alts})(?![\p{L}\p{N}])`, 'iu');
+    }
+    document.title = S.name;
+    $('btn-call').textContent = `Call on ${S.name}`;
+  }
   const CUE_LABELS = { listening: 'Listening', thinking: 'Thinking…', hand: 'I have a thought', speaking: 'Speaking' };
   const SESSION_LABELS = { stopped: 'Not started', connecting: 'Connecting…', running: 'Connected',
     reconnecting: 'Reconnecting…' };
@@ -80,7 +105,9 @@
     recording: false, run: null, announced: new Set(),
     epoch: 0, queue: [], speaking: null, awaiting: null, receiving: null, playing: null, cancelSpeech: null,
     voice: 'browser', conditionAck: null, injectAllowed: true, audioSeen: false, silentLines: 0,
-    sent: { frames: 0, bytes: 0, silent: 0 }, history: [], spoken: [],
+    sent: { frames: 0, bytes: 0, silent: 0 }, history: [], spoken: [], name: DEFAULT_NAME,
+    /** Whether a line opens with the participant's name: an answer is then on its way. */
+    opensWithName: (text) => WAKE_RE.test(String(text || '')),
   };
   window.kairosBody = S; // for tests and the curious
 
@@ -203,6 +230,7 @@
       case 'ready':
         setSession('running');
         addEvent('session started');
+        followName(msg);
         break;
       case 'eval_status':
         onEvalStatus(msg);
@@ -213,27 +241,27 @@
         break;
       case 'utterance':
         addLine(msg.speaker || 'Someone', msg.text || '');
-        if (WAKE_RE.test(msg.text || '')) expectAnswer();
+        if (S.opensWithName(msg.text)) expectAnswer();
         break;
       case 'state':
         onState(msg.state);
         break;
       case 'thread':
         S.hook = msg.hook || msg.preview || '';
-        addEvent(`Kairos raises its hand${S.hook ? `: ${S.hook}` : ''}`);
+        addEvent(`${S.name} raises its hand${S.hook ? `: ${S.hook}` : ''}`);
         break;
       case 'hand_raised_reminder':
         if (S.cue === 'hand') flash('remind', 1300);
         break;
       case 'hand_raised_dropped':
-        addEvent('Kairos lowers its hand');
+        addEvent(`${S.name} lowers its hand`);
         break;
       case 'acknowledge':
         flash('nod', 950);
-        addEvent(`Kairos nods${msg.reason ? `: ${msg.reason}` : ''}`);
+        addEvent(`${S.name} nods${msg.reason ? `: ${msg.reason}` : ''}`);
         break;
       case 'gate':
-        addEvent(`the ${msg.rule || '?'} rule kept Kairos's hand down`);
+        addEvent(`the ${msg.rule || '?'} rule kept ${S.name}'s hand down`);
         break;
       case 'agent_utterance':
         onLine(msg);
@@ -325,7 +353,7 @@
     const text = cleanForSpeech(msg.text || '');
     const filler = Boolean(msg.filler);
     S.hand = false;
-    addLine('Kairos', text, filler ? 'filler' : msg.repeat ? 'again' : '');
+    addLine(S.name, text, filler ? 'filler' : msg.repeat ? 'again' : '', true);
     showCaption(text, filler);
     if (!text) {
       if (!filler) S.answering = false;
@@ -456,7 +484,7 @@
       S.cancelSpeech = cancel;
       watchdog = setTimeout(finish, estimateMs(item.text) * 2 + 5000);
       if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
-        note('This browser has no text-to-speech; Kairos\'s lines are shown instead.', true);
+        note(`This browser has no text-to-speech; ${S.name}'s lines are shown instead.`, true);
         lineStarted(item, 'browser');
         clearTimeout(watchdog);
         watchdog = setTimeout(finish, estimateMs(item.text));
@@ -613,13 +641,13 @@
 
   // ── Controls ──────────────────────────────────────────────────────────
   function callOn() {
-    addEvent('calling on Kairos');
+    addEvent(`calling on ${S.name}`);
     expectAnswer();
     send({ type: 'call_on' });
   }
 
   function dismiss() {
-    addEvent('dismissing Kairos');
+    addEvent(`dismissing ${S.name}`);
     S.hand = S.answering = false;
     stopTalking();
     send({ type: 'dismiss' });
@@ -671,9 +699,9 @@
     $('caption').className = filler ? 'caption filler' : 'caption';
   }
 
-  function addLine(who, text, kind = '') {
+  function addLine(who, text, kind = '', own = false) {
     const li = document.createElement('li');
-    if (who === 'Kairos') li.className = 'kairos';
+    if (own) li.className = 'kairos';
     const name = document.createElement('span');
     name.className = 'who';
     name.textContent = kind ? `${who} (${kind}): ` : `${who}: `;
@@ -710,7 +738,7 @@
     const face = $('face');
     for (const c of ['listening', 'thinking', 'hand', 'speaking']) face.classList.toggle(c, c === cue);
     face.classList.toggle('idle', !running);
-    face.setAttribute('aria-label', `Kairos: ${CUE_LABELS[cue]}`);
+    face.setAttribute('aria-label', `${S.name}: ${CUE_LABELS[cue]}`);
     $('cue-label').textContent = running ? CUE_LABELS[cue] : S.wanted ? SESSION_LABELS[S.session] : 'Press Start';
     if (cue === 'hand' && S.hook && !S.talking) showCaption(`(wants to raise: ${S.hook})`, true);
 
@@ -735,5 +763,17 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (window.speechSynthesis) speechSynthesis.getVoices(); // starts loading the voice list
+  // This page's own brain can say what it is called before a session starts (it says so again in `ready`).
+  if (!params.get('ws')) {
+    fetch('/api/session', { headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {} })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((session) => {
+        if (session && S.session === 'stopped') {
+          followName(session);
+          render();
+        }
+      })
+      .catch(() => {});
+  }
   render();
 })();

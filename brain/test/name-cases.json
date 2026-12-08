@@ -1,0 +1,59 @@
+{
+  "about": "Lines that do and do not open with the participant's name, for names of a brain's own (KAIROS_NAME, KAIROS_NAME_HEARD_AS). The brain (server/wakeWord.ts), the bridge (kairos_bridge/bridge.py) and the browser body (public/body.js) each build the pattern themselves; their tests all read these cases, which keeps the three in agreement.",
+  "cases": [
+    {
+      "name": "Robin",
+      "heard_as": ["robyn", "robbin"],
+      "opens": ["Robin, thoughts?", "hey robyn what do you think", "ROBBIN go ahead", "Ok Robin.", "robin", "Hi there, Robin!", "  Robin?", "Hey, Robin. Talk.", "Robin's turn"],
+      "does_not": ["Robinson said so", "Kairos, thoughts?", "I asked the robin outside", "robins are birds", "So Robin, thoughts?", "Robin2 is next", ""]
+    },
+    {
+      "name": "Zoë",
+      "heard_as": [],
+      "opens": ["Zoë, go ahead", "zoë go ahead", "ZOË?"],
+      "does_not": ["Zoëlle is here", "Zoe, go ahead"]
+    },
+    {
+      "name": "Zoë",
+      "heard_as": ["zoe", "zoey"],
+      "opens": ["Zoe, go ahead", "hey zoey", "Zoë?"],
+      "does_not": ["Zoeller is here", "Zoeys are many"]
+    },
+    {
+      "name": "Unit 7",
+      "heard_as": ["unit seven"],
+      "opens": ["unit7 what do you think", "Unit-7, go ahead", "hey unit 7", "Unit Seven?", "Unit  7 go", "unitseven"],
+      "does_not": ["unit 70 is next door", "unit said so", "unit sevens are rare", "unite the room"]
+    },
+    {
+      "name": "Dr. Bot",
+      "heard_as": ["dr bot", "doctor bot"],
+      "opens": ["Dr. Bot, go ahead", "Dr Bot go ahead", "dr.bot?", "Doctor Bot, your turn", "doctorbot"],
+      "does_not": ["Dr. Botha said so", "Doctor, go ahead", "Drab weather"]
+    },
+    {
+      "name": "O'Neil",
+      "heard_as": ["oneil", "o neil"],
+      "opens": ["O'Neil, thoughts?", "O\u2019Neil, thoughts?", "hey oneil", "O Neil?", "o-neil go ahead"],
+      "does_not": ["O'Neill said so", "oneills are here", "One more thing"]
+    },
+    {
+      "name": "A.I.",
+      "heard_as": ["ai", "a i"],
+      "opens": ["A.I., thoughts?", "AI, thoughts?", "hey a i", "a-i go ahead"],
+      "does_not": ["ABIC is here", "Aim higher", "Air is thin", "A big idea"]
+    },
+    {
+      "name": "Ada",
+      "heard_as": [],
+      "opens": ["Ada, what do you think?", "ok ada"],
+      "does_not": ["Adaptation is the theme", "Adam said so", "Nevada is far"]
+    },
+    {
+      "name": "Robin",
+      "heard_as": ["-", "...", "' '"],
+      "opens": ["Robin, thoughts?"],
+      "does_not": ["... and then she left", "- a dash", "anything at all", "' quoted"]
+    }
+  ]
+}

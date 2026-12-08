@@ -71,12 +71,17 @@ try {
 
   // ── Again, changing one thing ──
   // The folder as a terminal gives it when dragged in: quoted (its name has a space).
-  const second = await setup(['--dir', brain, '--yes', '--model', 'qwen2.5:7b', '--llm-key', 'local-secret', '--readings', `'${readings}'`, '--no-index']);
+  const second = await setup(['--dir', brain, '--yes', '--model', 'qwen2.5:7b', '--llm-key', 'local-secret', '--readings', `'${readings}'`, '--no-index',
+    '--name', 'Robin', '--heard-as', 'robyn, robbin']);
   const text2 = readFileSync(envPath, 'utf8');
   const parsed2 = dotenv.parse(text2);
   check('a second run updates .env in place', second.code === 0 && /updating/.test(second.out)
     && parsed2.KAIROS_LLM_MODEL === 'qwen2.5:7b' && parsed2.KAIROS_COURSE_CONTEXT === course && parsed2.KAIROS_ASR === 'none', text2);
   check('no setting appears twice', text2.split('\n').filter((l) => /^KAIROS_LLM_MODEL=/.test(l)).length === 1);
+  check('a first run leaves the name alone; --name and --heard-as fill the lines .env.example has for them',
+    parsed.KAIROS_NAME === undefined && /^# KAIROS_NAME=Robin$/m.test(text)
+    && parsed2.KAIROS_NAME === 'Robin' && parsed2.KAIROS_NAME_HEARD_AS === 'robyn, robbin'
+    && /^KAIROS_NAME=Robin$/m.test(text2) && !/^# KAIROS_NAME=/m.test(text2) && !text2.includes('# Added by npm run setup'), text2);
   check('a key is reported as hidden, not shown', /KAIROS_LLM_API_KEY \(hidden\)/.test(second.out) && !second.out.includes('local-secret'));
   check('a quoted folder is found; readings already there are not copied again', /Copied 0 readings into Class Texts \(3 already there\)/.test(second.out), second.out);
 

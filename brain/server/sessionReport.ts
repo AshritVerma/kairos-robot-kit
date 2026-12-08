@@ -8,6 +8,7 @@
 
 import { loadRun, type RunEvent, type RunMeta } from './evalRecorder.js';
 import { mmss, summarizeRun, type RunSummary } from './evalReport.js';
+import { DEFAULT_NAME, resolveName } from './agentName.js';
 
 /** Contributions closer together than this are counted in the summary. */
 export const DEFAULT_GAP_S = 90;
@@ -380,6 +381,9 @@ function sections(r: SessionReport) {
     const kinds = [...new Set(r.asr)];
     settings.push(['Speech recognition', kinds.map((k) => (k === 'client' ? 'on the client' : 'in the brain')).join(', ')]);
   }
+  // What the participant was called in this run (its KAIROS_NAME then, whatever the brain is called now).
+  const name = resolveName(typeof env.KAIROS_NAME === 'string' ? env.KAIROS_NAME : '');
+  if (name !== DEFAULT_NAME) settings.push(['Name', name]);
   settings.push(['Language models', value(env.KAIROS_LLM_PROVIDER ?? 'anthropic')]);
   if (run.fast_model !== undefined) settings.push(['Fast model', value(run.fast_model)]);
   if (run.speech_model !== undefined) settings.push(['Speech model', value(run.speech_model)]);
@@ -401,7 +405,7 @@ function sections(r: SessionReport) {
     ['Decisions to stay quiet or raise', `${r.counts.decisions} (${r.counts.gated} raises turned down by the threshold)`],
   ];
   if (s.stillUp) summary.splice(6, 0, ['  still up when the recording ended', String(s.stillUp)]);
-  return { intro, settings, summary };
+  return { intro, settings, summary, name };
 }
 
 function mdCell(text: string): string {
@@ -410,14 +414,14 @@ function mdCell(text: string): string {
 
 /** The report as Markdown. */
 export function renderMarkdown(r: SessionReport): string {
-  const { intro, settings, summary } = sections(r);
+  const { intro, settings, summary, name } = sections(r);
   const sessions = new Set(r.timeline.map((x) => x.session)).size > 1;
   const out = [`# After-class report: run ${r.meta.run}`, '', intro, '', '## Settings', '', '| Setting | Value |', '|---|---|'];
   for (const [k, v] of settings) out.push(`| ${mdCell(k)} | ${mdCell(v)} |`);
   out.push('', '## Summary', '', '| | |', '|---|---|');
   for (const [k, v] of summary) out.push(`| ${mdCell(k.replace(/^ {2}/, '&nbsp;&nbsp;'))} | ${mdCell(v)} |`);
   out.push('', '## Timeline', '');
-  if (!r.timeline.length) out.push('Kairos did nothing worth listing in this run.');
+  if (!r.timeline.length) out.push(`${name} did nothing worth listing in this run.`);
   else {
     out.push(`| Time |${sessions ? ' Session |' : ''} What happened | Details |`, `|---|${sessions ? '---|' : ''}---|---|`);
     for (const t of r.timeline) {
@@ -433,7 +437,7 @@ function esc(text: string): string {
 
 /** The report as one self-contained HTML page. */
 export function renderHtml(r: SessionReport): string {
-  const { intro, settings, summary } = sections(r);
+  const { intro, settings, summary, name } = sections(r);
   const sessions = new Set(r.timeline.map((x) => x.session)).size > 1;
   const rows = (pairs: [string, string][]) =>
     pairs.map(([k, v]) => `<tr><th${k.startsWith('  ') ? ' class="sub"' : ''}>${esc(k.trim())}</th><td>${esc(v)}</td></tr>`).join('\n');
@@ -441,7 +445,7 @@ export function renderHtml(r: SessionReport): string {
     ? `<table class="timeline"><thead><tr><th>Time</th>${sessions ? '<th>Session</th>' : ''}<th>What happened</th><th>Details</th></tr></thead><tbody>
 ${r.timeline.map((t) => `<tr><td class="time">${mmss(t.at)}</td>${sessions ? `<td>${esc(t.session)}</td>` : ''}<td>${esc(t.event)}</td><td>${esc(t.detail)}</td></tr>`).join('\n')}
 </tbody></table>`
-    : '<p>Kairos did nothing worth listing in this run.</p>';
+    : `<p>${esc(name)} did nothing worth listing in this run.</p>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

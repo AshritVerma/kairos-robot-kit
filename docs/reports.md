@@ -13,7 +13,7 @@ A run is recorded when a session starts with `"eval": true` (the bridge's `--rec
 
 ## What's in it
 
-**Settings**: the condition the session reported (its label, body, voice and the per-session settings such as silent nods, the minimum gap and the raise threshold), whether speech was recognized in the brain or on the client, the language models, and the code version.
+**Settings**: the condition the session reported (its label, body, voice and the per-session settings such as silent nods, the minimum gap and the raise threshold), whether speech was recognized in the brain or on the client, the name the participant went by if not Kairos, the language models, and the code version.
 
 **Summary**:
 

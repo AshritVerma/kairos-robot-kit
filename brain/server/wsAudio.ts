@@ -65,6 +65,7 @@ import { FAST_MODEL, SPEECH_MODEL } from './models.js';
 import { MAX_WORDS, type AboutSession } from './prompts.js';
 import { SessionRecorder } from './evalRecorder.js';
 import { refusal, refuseUpgrade } from './access.js';
+import { nameForClients } from './agentName.js';
 import {
   auditRecentContributions,
   AUDIT_INTERVAL,
@@ -357,8 +358,9 @@ export class WsSession {
           console.error('[WS] ingestion start failed:', err);
           this.sendJson({ type: 'error', message: `ASR failed to start: ${String(err)}` });
         });
-        // Acknowledge handshake; frontend flips to "listening" on this.
-        this.sendJson({ type: 'ready' });
+        // Acknowledge handshake; frontend flips to "listening" on this. It also says what the
+        // participant is called here, so a client listens for the same name (agentName.ts).
+        this.sendJson({ type: 'ready', ...nameForClients() });
         this.setState('listening');
         this.sendEvalStatus();
         console.log(

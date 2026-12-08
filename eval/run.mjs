@@ -108,6 +108,18 @@ async function setCourseContext(wsUrl, text) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
+/** What the brain's participant is called (GET /api/session), or null if it can't be asked. */
+async function brainName(wsUrl) {
+  try {
+    const u = new URL(wsUrl);
+    const res = await fetch(`${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}/api/session`, { headers: brainHeaders() });
+    const name = res.ok ? (await res.json()).name : null;
+    return typeof name === 'string' && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Play one scene in its own session. Returns the scene's events and a summary. */
 export async function runScene(scene, opts, shared) {
   const scale = (ms) => ms / opts.speed;
@@ -280,14 +292,24 @@ export async function runAll(opts) {
   const log = (...a) => { if (!opts.quiet) console.log(`[${opts.label}]`, ...a); };
 
   const runWarnings = [];
+  let contextSet = false;
   if (opts.setContext && scenesData.course_context) {
     try {
       await setCourseContext(opts.url, scenesData.course_context);
+      contextSet = true;
       log("course context set to the scenes' readings");
     } catch (err) {
       runWarnings.push(`could not set the course context: ${err.message}`);
       log(`warning: could not set the course context (${err.message})`);
     }
+  }
+  // The scenes call on it as Kairos. A brain with a name of its own would let those lines pass.
+  const name = await brainName(opts.url);
+  if (name && name.toLowerCase() !== 'kairos') {
+    const warning = `this brain goes by "${name}" (its KAIROS_NAME), but the scenes call on Kairos, so lines that address it `
+      + 'by name will go unanswered: start it with KAIROS_NAME= (eval/run-all.sh does)';
+    runWarnings.push(warning);
+    log(`warning: ${warning}`);
   }
   write({
     kind: 'run',
@@ -301,7 +323,7 @@ export async function runAll(opts) {
     tail_s: opts.tailMs / 1000,
     speak_wait_s: opts.speakWaitMs / 1000,
     record: opts.record,
-    course_context_set: opts.setContext && Boolean(scenesData.course_context) && runWarnings.length === 0,
+    course_context_set: contextSet,
     scenes_file: path.relative(REPO_DIR, opts.scenesFile),
     scenes_sha1: createHash('sha1').update(readFileSync(opts.scenesFile)).digest('hex').slice(0, 12),
     scene_ids: scenes.map((s) => s.id),

@@ -20,8 +20,9 @@
  *               test hook (KAIROS_ALLOW_INJECT=1) and keep its runs in the same folder.
  *
  * Without --server, Kairos runs from this checkout's source on a free port, with the
- * test hook on and without AssemblyAI or ElevenLabs (nothing to hear or play). Its
- * output goes to data/eval-runs/replay-kairos.log.
+ * test hook on and without AssemblyAI or ElevenLabs (nothing to hear or play), under
+ * the name the run was recorded with (KAIROS_NAME), so the lines that called on it
+ * still do. Its output goes to data/eval-runs/replay-kairos.log.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -136,6 +137,17 @@ function freePort(): Promise<number> {
       probe.close(() => resolve(port));
     });
   });
+}
+
+/**
+ * The name the run was recorded under (its KAIROS_NAME, or none for Kairos), so that the lines
+ * that called on it then call on the replaying brain too, whatever brain/.env calls it now.
+ */
+function nameOf(meta: RunMeta): Record<string, string> {
+  const recorded = meta.settings?.env;
+  const env = (recorded && typeof recorded === 'object' ? recorded : {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof env[key] === 'string' ? (env[key] as string) : '');
+  return { KAIROS_NAME: text('KAIROS_NAME'), KAIROS_NAME_HEARD_AS: text('KAIROS_NAME_HEARD_AS') };
 }
 
 async function startKairos(env: Record<string, string>): Promise<{ url: string; child: ChildProcess }> {
@@ -268,7 +280,7 @@ async function main(): Promise<void> {
   });
   let run: string;
   try {
-    if (!opts.server) kairos = await startKairos(opts.env);
+    if (!opts.server) kairos = await startKairos({ ...nameOf(original.meta), ...opts.env });
     else if (Object.keys(opts.env).length) console.log('--env is ignored with --server: that Kairos keeps its own settings.');
     run = await replay(opts, original, opts.server ?? kairos!.url);
   } finally {

@@ -26,6 +26,7 @@ const tests = [
   ['wake word', 'wake-word-test.mjs'],
   ['direct answers + what Kairos is', 'about-kairos-test.mjs'],
   ['reading authors as key terms', 'keyterms-test.mjs'],
+  ['a name of its own', 'agent-name-test.mjs'],
   ['evaluation runs', 'eval-recorder-test.mjs'],
 ];
 
@@ -34,7 +35,9 @@ console.log(`Running ${tests.length} prompt-overhaul tests…\n`);
 for (const [label, file] of tests) {
   const path = resolve(__dirname, file);
   const t0 = Date.now();
-  const proc = spawnSync('node', [path], { stdio: 'pipe', encoding: 'utf8' });
+  // The tests are written for the kit's own name, whatever a brain/.env here says (an empty value wins over .env).
+  const env = { ...process.env, KAIROS_NAME: '', KAIROS_NAME_HEARD_AS: '' };
+  const proc = spawnSync('node', [path], { stdio: 'pipe', encoding: 'utf8', env });
   const dt = Date.now() - t0;
   if (proc.status === 0) {
     console.log(`  PASS  ${label} (${dt}ms)`);

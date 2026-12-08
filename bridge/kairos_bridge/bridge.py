@@ -38,13 +38,45 @@ ANSWER_WINDOW_S = 6.0  # `thinking` this soon after a call-on or the wake word m
 RECONNECT_S = 2.0
 RECORDING_NOTICE = "I'm keeping a transcript of this session, not audio."
 
-# Must match _NAME_ALTS in the brain's server/wakeWord.ts, which decides when Kairos answers.
+# What the participant is called unless the brain says otherwise (its KAIROS_NAME).
+DEFAULT_NAME = "Kairos"
+# Must match _DEFAULT_NAME_ALTS in the brain's server/wakeWord.ts, which decides when Kairos answers.
 NAME_ALTS = r"kairos|kai[\s-]*ros+|ky[\s-]*ros+|kyros|kiros|kyr[ou]s|karos|keros|cairo'?s?|chi[\s-]*ros|chiros"
 QUOTE_MARKUP_RE = re.compile(r"<<q\b[^>]*>>|<</q>>", re.IGNORECASE)
 
 
-def wake_word_re(name_alts: str = NAME_ALTS) -> re.Pattern:
-    return re.compile(rf"^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:{name_alts})\b", re.IGNORECASE)
+# A name of your own ends where no letter or digit follows. (A word boundary would not do: it
+# only fits names that end in a letter or digit, and "Dr." ends in a full stop.)
+NAME_END = r"(?![^\W_])"
+
+
+def wake_word_re(name_alts: str = NAME_ALTS, end: str = r"\b") -> re.Pattern:
+    """Matches an utterance that opens with the name. `end` is what must follow the name:
+    a word boundary for the default spellings, NAME_END for a name of your own."""
+    return re.compile(rf"^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:{name_alts}){end}", re.IGNORECASE)
+
+
+def spoken_pattern(spelling: str) -> str:
+    """One spelling of a name as speech recognition may write it: its words in order, with
+    or without spaces or hyphens between them. The same rule as the brain's (agentName.ts).
+    A spelling with no letter or digit is nothing anyone could say, and gives ''."""
+    if not any(ch.isalnum() for ch in spelling):
+        return ""
+    parts = (re.escape(part).replace("'", "['\u2019]") for part in re.split(r"[\s-]+", spelling) if part)
+    return r"[\s-]*".join(parts)  # an apostrophe may be straight or curly
+
+
+def name_alternatives(name: str, heard_as=()) -> str:
+    """Alternatives for a name and its other spellings, longest first."""
+    patterns = [p for p in (spoken_pattern(s) for s in (name, *heard_as)) if p]
+    return "|".join(sorted(patterns, key=len, reverse=True))
+
+
+def wake_word_for(name: str, heard_as=()) -> re.Pattern:
+    """Matches an utterance that opens with a name of the brain's own (its KAIROS_NAME) or one
+    of the spellings it is also heard as. The brain decides when it answers (wakeWord.ts);
+    this only tells the bridge an answer is coming, so the body can look like it is thinking."""
+    return wake_word_re(name_alternatives(name, heard_as), end=NAME_END)
 
 
 def with_token(url: str, token: Optional[str]) -> str:
@@ -124,7 +156,9 @@ class Bridge:
         self.mic_source = mic
         self.record = record
         self.listen_while_talking = listen_while_talking and body.hears_itself is False
-        self.wake_re = wake_word_re(name_alts)
+        self._default_wake_re = wake_word_re(name_alts)
+        self.wake_re = self._default_wake_re
+        self.agent_name = DEFAULT_NAME  # the brain says in `ready` if it goes by another
         self.log = log
         self.settings = {k: v for k, v in (settings or {}).items() if v is not None}
         self.recording_notice = recording_notice or None
@@ -228,6 +262,7 @@ class Bridge:
     def status(self) -> dict:
         """What Kairos is doing, for a remote or a dashboard."""
         return {
+            "name": self.agent_name,
             "session": self.session_state,
             "state": self.last_state,
             "cue": self.cue.value if self.cue else None,
@@ -337,6 +372,20 @@ class Bridge:
             self.log(f"[kairos] {message}")
             await asyncio.sleep(RECONNECT_S)
 
+    def _follow_name(self, ready: dict) -> None:
+        """Listen for the name the brain goes by (its KAIROS_NAME), which it gives in `ready`."""
+        name, heard_as = ready.get("name"), ready.get("heard_as")
+        name = " ".join(name.split())[:30] if isinstance(name, str) else ""
+        heard_as = [s for s in heard_as if isinstance(s, str)][:12] if isinstance(heard_as, list) else []
+        if not spoken_pattern(name) or name.lower() == DEFAULT_NAME.lower():
+            name, wake_re = DEFAULT_NAME, self._default_wake_re
+        else:
+            wake_re = wake_word_for(name, heard_as)
+        if name != self.agent_name:
+            self.log(f"[kairos] this brain's participant is called {name}")
+        self.agent_name, self.wake_re = name, wake_re
+        self._changed()
+
     async def send(self, msg: dict) -> bool:
         if self.ws is None:
             return False
@@ -351,6 +400,7 @@ class Bridge:
         if kind == "ready":
             self.session_state = "running"
             self.log("[kairos] session started")
+            self._follow_name(msg)
         elif kind == "eval_status":
             await self._on_eval_status(msg)
         elif kind == "condition_ack":
@@ -365,20 +415,20 @@ class Bridge:
             self._on_state(msg.get("state"))
         elif kind == "thread":
             self.hook = msg.get("hook") or msg.get("preview") or None
-            self.log(f"  (Kairos raises its hand: {msg.get('hook') or msg.get('preview') or ''})")
+            self.log(f"  ({self.agent_name} raises its hand: {msg.get('hook') or msg.get('preview') or ''})")
         elif kind == "hand_raised_reminder":
             if self.cue == Cue.HAND_RAISED:
                 self.spawn(self._call(self.body.remind))
         elif kind == "hand_raised_dropped":
-            self.log("  (Kairos lowers its hand)")
+            self.log(f"  ({self.agent_name} lowers its hand)")
         elif kind == "acknowledge":
             reason = msg.get("reason")
-            self.log(f"  (Kairos nods{': ' + str(reason) if reason else ''})")
+            self.log(f"  ({self.agent_name} nods{': ' + str(reason) if reason else ''})")
             self.spawn(self._call(self.body.acknowledge))
         elif kind == "gate":
             detail = msg.get("detail")
             detail = f" {json.dumps(detail, separators=(',', ':'))}" if detail else ""
-            self.log(f"  (the {msg.get('rule') or '?'} rule kept Kairos's hand down{detail})")
+            self.log(f"  (the {msg.get('rule') or '?'} rule kept {self.agent_name}'s hand down{detail})")
         elif kind == "agent_utterance":
             self._on_line(msg)
         elif kind == "session_reset":
@@ -479,7 +529,7 @@ class Bridge:
         filler = bool(msg.get("filler"))
         self.last_line_filler = filler
         tag = " (filler)" if filler else " (again)" if msg.get("repeat") else ""
-        self.log(f"  KAIROS{tag}: {text}")
+        self.log(f"  {self.agent_name.upper()}{tag}: {text}")
         self.hand_raised = False
         if not filler:
             self.answering = False
@@ -588,12 +638,12 @@ class Bridge:
     # ── Controls ────────────────────────────────────────────────────────
 
     async def call_on(self) -> None:
-        self.log("  (calling on Kairos)")
+        self.log(f"  (calling on {self.agent_name})")
         self._expect_answer()
         await self.send({"type": "call_on"})
 
     async def dismiss(self) -> None:
-        self.log("  (dismissing Kairos)")
+        self.log(f"  (dismissing {self.agent_name})")
         self.hand_raised = self.answering = False
         await self.stop_talking()
         await self.send({"type": "dismiss"})

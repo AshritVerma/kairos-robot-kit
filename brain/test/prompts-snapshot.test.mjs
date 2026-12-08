@@ -17,6 +17,7 @@
  *   0 if snapshots match (or --update was passed)
  *   1 if any snapshot differs from baseline
  */
+import './default-name.mjs'; // first: the snapshot is of the kit's own name
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

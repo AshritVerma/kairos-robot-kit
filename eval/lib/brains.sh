@@ -3,8 +3,8 @@
 # absolute output folder), and may set KEYLESS=1, DRAFT_MODEL and COURSE_CONTEXT.
 # Each brain gets KAIROS_ALLOW_INJECT=1, its own DATA_DIR and KAIROS_EVAL_DIR under
 # OUT, the condition's environment variables (eval/conditions.json), and no speech
-# recognition or synthesized voice. It listens on this computer only and asks for no
-# token, whatever brain/.env says.
+# recognition or synthesized voice. It listens on this computer only, asks for no token
+# and answers to Kairos, as the scenes call it, whatever brain/.env says.
 
 BRAIN_PIDS=()
 
@@ -35,7 +35,7 @@ start_brain() { # label condition port
   # shellcheck disable=SC2086
   (cd "$ROOT/brain" && exec env $condenv ${keys[@]+"${keys[@]}"} \
       KAIROS_ALLOW_INJECT=1 KAIROS_NO_PAST_CLASSES=1 \
-      KAIROS_HOST=127.0.0.1 KAIROS_TOKEN= KAIROS_ALLOWED_ORIGINS= \
+      KAIROS_HOST=127.0.0.1 KAIROS_TOKEN= KAIROS_ALLOWED_ORIGINS= KAIROS_NAME= KAIROS_NAME_HEARD_AS= \
       KAIROS_EVAL_DIR="$OUT/brain_$label" DATA_DIR="$OUT/data_$label" \
       ${COURSE_CONTEXT:+"KAIROS_COURSE_CONTEXT=$COURSE_CONTEXT"} \
       ${DRAFT_MODEL:+KAIROS_DRAFTING_MODEL=$DRAFT_MODEL} \

@@ -27,7 +27,7 @@ BRAIN_DIR = REPO / "brain"
 PORT_BASE = int(os.environ.get("KAIROS_TEST_PORT_BASE", "8840"))
 # Blanked for the test brain, so a brain/.env on this computer can't fill them in.
 KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ASSEMBLYAI_API_KEY", "ELEVENLABS_API_KEY",
-        "KAIROS_TOKEN", "KAIROS_ALLOWED_ORIGINS")
+        "KAIROS_TOKEN", "KAIROS_ALLOWED_ORIGINS", "KAIROS_NAME", "KAIROS_NAME_HEARD_AS")
 FALLBACK_LINE = "I had something to say, but I've lost the thread."  # the keyless brain's cold-draft line
 
 

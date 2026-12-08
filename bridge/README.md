@@ -7,7 +7,7 @@ pip install -e "bridge[laptop]"            # from the repository's top folder; P
 python -m kairos_bridge --body laptop      # the brain is at ws://127.0.0.1:8787/ws/audio by default
 ```
 
-Start the brain first (the repository's top-level README; it runs without API keys). If the brain was started with a token, pass `--brain-token`, or set `KAIROS_TOKEN` here ([docs/setup.md](../docs/setup.md#who-can-reach-the-brain)).
+Start the brain first (the repository's top-level README; it runs without API keys). If the brain was started with a token, pass `--brain-token`, or set `KAIROS_TOKEN` here ([docs/setup.md](../docs/setup.md#who-can-reach-the-brain)). If the brain goes by another name (`KAIROS_NAME`), the bridge hears it from the brain and follows; there is nothing to set here.
 
 ## Bodies
 

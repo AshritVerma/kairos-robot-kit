@@ -23,6 +23,8 @@
  *   --embed-key KEY
  *   --elevenlabs-key KEY          Kairos's own synthesized voice (optional)
  *   --course "TEXT"               your course in a sentence or two
+ *   --name NAME                   what people call it in your room, if not Kairos (KAIROS_NAME)
+ *   --heard-as "A, B"             other ways speech recognition writes that name (KAIROS_NAME_HEARD_AS)
  *   --readings FOLDER             copy the PDFs in this folder into Class Texts
  *   --no-index                    don't build the reading index
  *   --no-install                  don't run npm install, even if the index needs it
@@ -50,7 +52,7 @@ const VALUE_OPTIONS = {
   '--model': 'model', '--fast-model': 'fastModel', '--speech-model': 'speechModel', '--asr': 'asr',
   '--assemblyai-key': 'assemblyaiKey', '--openai-key': 'openaiKey', '--embed-base-url': 'embedBaseUrl',
   '--embed-model': 'embedModel', '--embed-key': 'embedKey', '--elevenlabs-key': 'elevenlabsKey',
-  '--course': 'course', '--readings': 'readings', '--dir': 'dir',
+  '--course': 'course', '--readings': 'readings', '--dir': 'dir', '--name': 'name', '--heard-as': 'heardAs',
 };
 
 function usage(problem) {
@@ -369,6 +371,9 @@ async function main() {
     set('KAIROS_COURSE_CONTEXT', opts.course ?? (interactive
       ? await ask.ask('\nYour course in a sentence or two (Kairos reads it before every decision)', current.KAIROS_COURSE_CONTEXT ?? '')
       : undefined));
+    // Its name, when the command line gives one (the wizard doesn't ask: most rooms keep Kairos).
+    set('KAIROS_NAME', opts.name);
+    set('KAIROS_NAME_HEARD_AS', opts.heardAs);
     // A folder dragged into a terminal comes quoted, or with its spaces escaped.
     const readings = (opts.readings ?? (interactive ? await ask.ask('\nA folder of readings (PDFs) to copy into Class Texts (Enter to skip)', '') : ''))
       .trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\\ /g, ' ');

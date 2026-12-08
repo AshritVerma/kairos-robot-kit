@@ -11,6 +11,8 @@
  * Either way, "say that again" and the like repeat Kairos's last line instead.
  */
 
+import { AGENT_NAME, DEFAULT_NAME, HEARD_AS, nameAlternatives } from './agentName.js';
+
 // Variant matcher: optional "hey" / "hey there" / "ok" prefix, then the
 // Kairos name in any of its common ASR mishearings.
 //
@@ -20,13 +22,9 @@
 //   Homophone:      kyros, kiros, kyrus, karos, keros
 //   Place name:     cairo, cairos, cairo's (a common ASR spelling)
 //   Chi cluster:    chiros, chi ros
-// To use another name, change the alternatives in _NAME_ALTS (and the ASR
-// key terms in assemblyaiV3.ts).
-const _NAME_ALTS = String.raw`kairos|kai[\s-]*ros+|ky[\s-]*ros+|kyros|kiros|kyr[ou]s|karos|keros|cairo'?s?|chi[\s-]*ros|chiros`;
-const _WAKE_WORD_RE = new RegExp(
-  String.raw`^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:${_NAME_ALTS})\b[\s,!.?-]*(.*)$`,
-  'i',
-);
+// These are the kit's own name. With KAIROS_NAME set (agentName.ts), the name
+// is that one instead, with the spellings listed in KAIROS_NAME_HEARD_AS.
+const _DEFAULT_NAME_ALTS = String.raw`kairos|kai[\s-]*ros+|ky[\s-]*ros+|kyros|kiros|kyr[ou]s|karos|keros|cairo'?s?|chi[\s-]*ros|chiros`;
 
 const _SUBSTANTIVE_TOKEN_RE = /[A-Za-z0-9']+/g;
 
@@ -39,29 +37,64 @@ const _SUBSTANTIVE_TOKEN_RE = /[A-Za-z0-9']+/g;
 //   "What do you think, Kairos?"                               (vocative ending a question)
 // Mentions in the third person ("what kairos is getting at with that",
 // "Thanks, kairos.", "do you agree with kairos?") do not count.
-const _NAME = String.raw`(?:kairos|kai[\s-]*ros+|kyros|kiros|kyr[ou]s|cairos|cairo's)`;
+const _DEFAULT_NAME = String.raw`(?:kairos|kai[\s-]*ros+|kyros|kiros|kyr[ou]s|cairos|cairo's)`;
 const _SENTENCE_SPLIT_RE = /(?<=[.!?])\s+/;
-const _SENTENCE_OPENS_WITH_NAME_RE = new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,]+)?${_NAME}\b(\s*,)?\s*(.*)$`, 'i');
-const _ASK_NAME_RE = new RegExp(String.raw`\bask\s+(?:(?:hey|ok)[\s,]+)?${_NAME}\b[\s,:;-]*(.*)$`, 'i');
-const _VOCATIVE_QUESTION_RE = new RegExp(String.raw`^(.*?\S)\s*,\s*${_NAME}\s*\?\s*$`, 'i');
+
+/** The regular expressions that find the name in an utterance. */
+export interface WakePatterns {
+  /** The name opening an utterance, after an optional "hey"; group 1 is what follows it. */
+  wake: RegExp;
+  /** A later sentence opening with the name; group 1 a comma after it, group 2 the rest. */
+  sentenceOpens: RegExp;
+  /** "ask <name> ..."; group 1 is what is asked. */
+  ask: RegExp;
+  /** "..., <name>?"; group 1 is the question. */
+  vocative: RegExp;
+}
+
+/**
+ * The patterns for a name. The kit's own name keeps its hand-tuned spellings,
+ * a narrower set after the start of an utterance than at it. A name of your own
+ * is matched as written, plus the spellings in `heardAs`, in both places: so
+ * choose a name that isn't an everyday word in your room.
+ */
+export function wakePatterns(name = AGENT_NAME, heardAs: string[] = HEARD_AS): WakePatterns {
+  const alternatives = nameAlternatives(name, heardAs);
+  // A name with no letter or digit has no spelling to listen for (it would match every line): the kit's name then.
+  const own = name.toLowerCase() !== DEFAULT_NAME.toLowerCase() && alternatives !== '';
+  const atStart = own ? alternatives : _DEFAULT_NAME_ALTS;
+  const later = own ? `(?:${atStart})` : _DEFAULT_NAME;
+  // \b only knows ASCII letters, so a name of your own ("Zoë") ends where no letter or digit follows.
+  const end = own ? String.raw`(?![\p{L}\p{N}])` : String.raw`\b`;
+  const flags = own ? 'iu' : 'i';
+  return {
+    wake: new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,!.?-]*(?:there[\s,!.?-]*)?)?(?:${atStart})${end}[\s,!.?-]*(.*)$`, flags),
+    sentenceOpens: new RegExp(String.raw`^\s*(?:(?:hey|ok|hi)[\s,]+)?${later}${end}(\s*,)?\s*(.*)$`, flags),
+    ask: new RegExp(String.raw`\bask\s+(?:(?:hey|ok)[\s,]+)?${later}${end}[\s,:;-]*(.*)$`, flags),
+    vocative: new RegExp(String.raw`^(.*?\S)\s*,\s*${later}\s*\?\s*$`, flags),
+  };
+}
+
+/** The patterns for this process's name. */
+const _PATTERNS = wakePatterns();
 
 /** If the utterance addresses Kairos by name somewhere after its start,
  *  return what was asked (possibly empty); otherwise null. */
-export function midUtteranceAddress(text: string): string | null {
+export function midUtteranceAddress(text: string, patterns: WakePatterns = _PATTERNS): string | null {
   const t = (text ?? '').trim();
   if (!t) return null;
   const sentences = t.split(_SENTENCE_SPLIT_RE);
   for (let i = 1; i < sentences.length; i++) {
-    const m = sentences[i].match(_SENTENCE_OPENS_WITH_NAME_RE);
+    const m = sentences[i].match(patterns.sentenceOpens);
     // "Kairos, ..." or a question to it; not "Kairos is wrong about that."
     if (m && (m[1] || /\?\s*$/.test(sentences[i]))) {
       return [m[2], ...sentences.slice(i + 1)].join(' ').trim();
     }
   }
-  const ask = t.match(_ASK_NAME_RE);
+  const ask = t.match(patterns.ask);
   if (ask) return (ask[1] ?? '').trim();
   for (const s of sentences) {
-    const v = s.match(_VOCATIVE_QUESTION_RE);
+    const v = s.match(patterns.vocative);
     if (v) return `${v[1].trim()}?`;
   }
   return null;
@@ -96,12 +129,12 @@ const _REPEAT_DIRECTIVE_RE =
 
 export const WAKE_FOLLOWUP_WINDOW_MS = 4500;
 
-export function isWakeWord(text: string): boolean {
-  return _WAKE_WORD_RE.test((text ?? '').trim());
+export function isWakeWord(text: string, patterns: WakePatterns = _PATTERNS): boolean {
+  return patterns.wake.test((text ?? '').trim());
 }
 
-export function wakeWordRemainder(text: string): string {
-  const m = (text ?? '').trim().match(_WAKE_WORD_RE);
+export function wakeWordRemainder(text: string, patterns: WakePatterns = _PATTERNS): string {
+  const m = (text ?? '').trim().match(patterns.wake);
   if (!m) return '';
   return (m[1] ?? '').trim();
 }
@@ -135,10 +168,13 @@ export type WakeAction =
 export class WakeState {
   private waitUntilMs = 0;
 
+  /** `patterns`: the name to listen for (default: this process's, from KAIROS_NAME). */
+  constructor(private readonly patterns: WakePatterns = _PATTERNS) {}
+
   /** Decide what to do with `text` finalized at `nowMs` (session-relative). */
   evaluate(text: string, nowMs: number): WakeAction {
-    if (isWakeWord(text)) {
-      const remainder = wakeWordRemainder(text);
+    if (isWakeWord(text, this.patterns)) {
+      const remainder = wakeWordRemainder(text, this.patterns);
       if (isRepeatDirective(remainder)) {
         this.waitUntilMs = 0;
         return { kind: 'repeat' };
@@ -160,7 +196,7 @@ export class WakeState {
     }
 
     // The name used to address Kairos later in the utterance.
-    const addressed = midUtteranceAddress(text);
+    const addressed = midUtteranceAddress(text, this.patterns);
     if (addressed !== null) {
       if (isRepeatDirective(addressed)) {
         this.waitUntilMs = 0;

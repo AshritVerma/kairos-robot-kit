@@ -45,7 +45,7 @@ from urllib.parse import urlparse
 
 from . import cli_features
 from .adapters.fake import FakeBody
-from .bridge import DEFAULT_BRAIN_URL, NAME_ALTS, Bridge
+from .bridge import DEFAULT_BRAIN_URL, DEFAULT_NAME, NAME_ALTS, NAME_END, Bridge, name_alternatives
 from .voice import AgentVoice
 
 RATE = 16000  # the fake body's microphone
@@ -71,6 +71,19 @@ Jordan: Kairos, what does Lindqvist say about watermarks?
 NAME_RE = re.compile(rf"\b(?:{NAME_ALTS})\b", re.I)
 
 
+def name_re_for(name: str, heard_as=()) -> re.Pattern:
+    """Finds the participant's name in a line: the default spellings, or a name of the
+    brain's own (its KAIROS_NAME) with the spellings it is also heard as."""
+    if not name_alternatives(name) or name.lower() == DEFAULT_NAME.lower():
+        return NAME_RE
+    return re.compile(rf"(?<![^\W_])(?:{name_alternatives(name, heard_as)}){NAME_END}", re.I)
+
+
+def scene_for(name: str) -> str:
+    """The built-in scene, addressed to the participant by the name it goes by."""
+    return SCENE if not name or name.lower() == DEFAULT_NAME.lower() else SCENE.replace(DEFAULT_NAME, name)
+
+
 # ── Scripts ─────────────────────────────────────────────────────────────
 
 
@@ -79,10 +92,11 @@ class Turn:
     speaker: str
     text: str
     pause_s: float = 0.0  # a pause instead of speech
+    name_re: re.Pattern = field(default=NAME_RE, repr=False, compare=False)  # how the participant is named
 
     @property
     def asks_kairos(self) -> bool:
-        return bool(self.text) and bool(NAME_RE.search(self.text))
+        return bool(self.text) and bool(self.name_re.search(self.text))
 
 
 @dataclass
@@ -91,7 +105,9 @@ class Script:
     context: str = ""
 
 
-def parse_script(text: str) -> Script:
+def parse_script(text: str, name_re: re.Pattern = NAME_RE) -> Script:
+    """`name_re` finds the participant's name in a line (`name_re_for`), which marks the line as
+    a question put to it."""
     turns: list[Turn] = []
     context: list[str] = []
     for raw in text.splitlines():
@@ -107,9 +123,9 @@ def parse_script(text: str) -> Script:
             if name.lower() == "context":
                 context.append(said)
             else:
-                turns.append(Turn(name, said))
+                turns.append(Turn(name, said, name_re=name_re))
         else:
-            turns.append(Turn("Student", line))
+            turns.append(Turn("Student", line, name_re=name_re))
     return Script(turns, " ".join(context))
 
 
@@ -283,6 +299,20 @@ def course_context_url(brain_url: str) -> str:
     return f"{scheme}://{u.netloc}/api/session/context"
 
 
+def brain_name(brain_url: str, token: Optional[str] = None) -> tuple[str, list[str]]:
+    """What the brain's participant is called and how else it is heard (`GET /api/session`);
+    the default name if the brain can't be asked."""
+    u = urlparse(brain_url)
+    scheme = "https" if u.scheme == "wss" else "http"
+    try:
+        session = _http_json(f"{scheme}://{u.netloc}/api/session", token=token)
+    except (OSError, urllib.error.URLError, ValueError):
+        return DEFAULT_NAME, []
+    name, heard_as = session.get("name"), session.get("heard_as")
+    name = (" ".join(name.split()) if isinstance(name, str) else "") or DEFAULT_NAME
+    return name, [s for s in heard_as if isinstance(s, str)] if isinstance(heard_as, list) else []
+
+
 def _http_json(url: str, body: Optional[dict] = None, token: Optional[str] = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     headers = {"content-type": "application/json"}
@@ -349,6 +379,11 @@ class Rehearsal:
             m, s = divmod(int(self.now), 60)
             self.out(f"[{m}:{s:02d}] {show}")
 
+    @property
+    def name(self) -> str:
+        """What the brain's participant is called (known once the session is running)."""
+        return self.bridge.agent_name if self.bridge else DEFAULT_NAME
+
     def _log(self, line: str) -> None:
         if line.startswith("["):  # the bridge's status and errors; the timeline covers the rest
             self.note("log", line, line)
@@ -360,21 +395,21 @@ class Rehearsal:
             self.note("heard", msg.get("text", ""), f"   heard  {who + ': ' if who else ''}{msg.get('text', '')}")
         elif kind == "thread":
             hook = msg.get("hook") or msg.get("preview") or ""
-            self.note("hand", hook, f"   Kairos raises its hand{': ' + hook if hook else ''}")
+            self.note("hand", hook, f"   {self.name} raises its hand{': ' + hook if hook else ''}")
         elif kind == "hand_raised_dropped":
-            self.note("lowered", "", "   Kairos lowers its hand")
+            self.note("lowered", "", f"   {self.name} lowers its hand")
         elif kind == "acknowledge":
-            self.note("nod", str(msg.get("reason") or ""), "   Kairos nods")
+            self.note("nod", str(msg.get("reason") or ""), f"   {self.name} nods")
         elif kind == "gate":
             self.note("gate", str(msg.get("rule") or ""), f"   the {msg.get('rule') or '?'} rule kept the hand down")
         elif kind == "eval_status" and msg.get("on") and self.recording_notice and not self.result.of("notice"):
-            self.note("notice", self.recording_notice, f"   KAIROS (recording notice): {self.recording_notice}")
+            self.note("notice", self.recording_notice, f"   {self.name.upper()} (recording notice): {self.recording_notice}")
         elif kind == "agent_utterance":
             text = msg.get("text", "")
             if msg.get("filler"):
-                self.note("filler", text, f"   KAIROS (filler): {text}")
+                self.note("filler", text, f"   {self.name.upper()} (filler): {text}")
             else:
-                self.note("kairos", text, f"   KAIROS: {text}")
+                self.note("kairos", text, f"   {self.name.upper()}: {text}")
 
     def _turn_at(self, pos: int) -> Optional[tuple[int, int, int]]:
         for line in self.lines:
@@ -490,7 +525,7 @@ class Rehearsal:
                 waited = now - hand_since >= self.call_on_after >= 0
                 again = called_at is None or now - called_at >= max(10.0, self.call_on_after)
                 if waited and again and not self._speaking():
-                    self.note("call_on", "", "   (the facilitator calls on Kairos)")
+                    self.note("call_on", "", f"   (the facilitator calls on {self.name})")
                     called_at = now
                     await bridge.call_on()
             if not self.script_done.is_set():
@@ -524,7 +559,7 @@ class Rehearsal:
             if when is None:
                 r.problems.append(f"the rehearsal ended before this line was played: {turn.text}")
             elif not any(a.at > when for a in answers):
-                r.problems.append(f"Kairos never answered: {turn.speaker}: {turn.text}")
+                r.problems.append(f"{self.name} never answered: {turn.speaker}: {turn.text}")
 
     def summary(self) -> str:
         r = self.result
@@ -534,7 +569,7 @@ class Rehearsal:
 
         parts = [f"{n(len(r.of('played')), 'line')} played, {len(r.of('heard'))} heard",
                  n(len(r.of("hand")), "raised hand"), n(len(r.of("call_on")), "call-on"), n(len(r.of("nod")), "nod"),
-                 n(len(r.of("kairos")), "line") + " from Kairos"]
+                 n(len(r.of("kairos")), "line") + f" from {self.name}"]
         if self.body.played:
             parts.append(f"{self.body.seconds_spoken:.1f} s of synthesized voice")
         lines = [f"[rehearse] {', '.join(parts)}, in {r.seconds:.0f} s."]
@@ -583,7 +618,13 @@ async def main(args: argparse.Namespace) -> int:
     if args.show_scene:
         print(SCENE, end="")
         return 0
-    script = parse_script(Path(args.script).read_text(encoding="utf-8") if args.script else SCENE)
+    token = (args.brain_token or os.environ.get("KAIROS_TOKEN", "")).strip() or None
+    name, heard_as = await asyncio.to_thread(brain_name, args.brain, token)
+    if name != DEFAULT_NAME:
+        print(f"[rehearse] this brain's participant is called {name}"
+              + ("" if args.script else "; the built-in scene addresses it by that name"))
+    script = parse_script(Path(args.script).read_text(encoding="utf-8") if args.script else scene_for(name),
+                          name_re_for(name, heard_as))
     if not any(t.text for t in script.turns):
         print("[rehearse] the script has no lines")
         return 2

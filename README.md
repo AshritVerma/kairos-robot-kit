@@ -82,7 +82,7 @@ A script is one turn per line (`Maya: I find that convincing.`), with `...` for 
 python -m kairos_bridge --body laptop --remote 8790 --record
 ```
 
-Put the laptop where Kairos would sit. `--remote 8790` prints a link for the facilitator's phone: a big **Call on Kairos** button that lights up when the hand is up, and what Kairos is doing ([docs/remote.md](docs/remote.md)). People can also call on it by name ("Kairos, go ahead"). `--record` keeps the transcript and Kairos's decisions (never audio) for a report, and Kairos says so to the room once.
+Put the laptop where Kairos would sit. `--remote 8790` prints a link for the facilitator's phone: a big **Call on Kairos** button that lights up when the hand is up, and what Kairos is doing ([docs/remote.md](docs/remote.md)). People can also call on it by name ("Kairos, go ahead"), or by the name your robot already has: set `KAIROS_NAME` ([docs/setup.md](docs/setup.md#calling-it-something-else)). `--record` keeps the transcript and Kairos's decisions (never audio) for a report, and Kairos says so to the room once.
 
 To keep speech on this computer, add `--asr whisper` (pip install -e "bridge[whisper]"): the bridge recognizes speech with Whisper and sends the brain only text ([docs/local-speech.md](docs/local-speech.md)). `--track-voices` labels anonymous voices (Voice 1, Voice 2, ...) so Kairos can tell who said what, and `--balance` lets it favour the quieter ones.
 

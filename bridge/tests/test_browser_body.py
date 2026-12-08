@@ -7,12 +7,13 @@ stubbed to record what the page says.
 """
 
 import asyncio
+import json
 from urllib.parse import quote
 
 import numpy as np
 import pytest
 
-from e2e_support import (FALLBACK_LINE, PORT_BASE, SPEECH_STUB, KeylessBrain, Tap, brain_unavailable,
+from e2e_support import (BRAIN_DIR, FALLBACK_LINE, PORT_BASE, SPEECH_STUB, KeylessBrain, Tap, brain_unavailable,
                          chrome_path, eventually, mp3_tone, write_tone_wav)
 
 playwright = pytest.importorskip("playwright.async_api")
@@ -226,3 +227,84 @@ async def test_the_page_sends_the_brains_token_and_a_page_from_another_site_is_r
         assert errors == []
     finally:
         token_brain.stop()
+
+
+async def test_browser_body_follows_the_brains_name(chrome, tmp_path):
+    """A brain that goes by another name (KAIROS_NAME): the page calls it that and expects an answer after
+    that name, not after "Kairos"; and the page agrees with the brain, case by case, on which lines open
+    with a name (brain/test/name-cases.json, which the brain's and the bridge's tests read too)."""
+    named = KeylessBrain(PORT_BASE + 5, tmp_path, env={"KAIROS_NAME": "Robin", "KAIROS_NAME_HEARD_AS": "robyn"}).start()
+    tap = await Tap(named.ws_url).start(PORT_BASE + 6)
+    errors: list[str] = []
+    try:
+        # Opened on the brain itself, the page asks its name at once, before any session.
+        direct = await page_with_stub(chrome, errors)
+        await direct.goto(f"{named.url}/")
+        await direct.wait_for_function("document.title === 'Robin'", timeout=10000)
+        assert await direct.inner_text("#btn-call") == "Call on Robin" and await body(direct, "session") == "stopped"
+        await direct.close()
+
+        # Pointed at another address (here, the tap), it learns the name when the session starts.
+        page = await page_with_stub(chrome, errors)
+        await page.goto(f"{named.url}/?ws={tap.url}")
+        assert await page.title() == "Kairos" and await page.inner_text("#btn-call") == "Call on Kairos"  # not asked yet
+        await page.click("#btn-session")
+        await page.wait_for_function("window.kairosBody.name === 'Robin'", timeout=10000)
+        assert next(m for m in tap.down_json if m["type"] == "ready") == {"type": "ready", "name": "Robin", "heard_as": ["robyn"]}
+        assert await page.title() == "Robin" and await page.inner_text("#btn-call") == "Call on Robin"
+        await page.wait_for_function("document.querySelector('#face').getAttribute('aria-label') === 'Robin: Listening'")
+
+        # A line that opens with its name, as speech recognition might write it: thinking, then its answer under its name.
+        await page.fill("#type-text", "Leo: hey robyn, what do you make of that?")
+        await page.press("#type-text", "Enter")
+        await page.wait_for_function(f"document.querySelector('#caption').textContent === {FALLBACK_LINE!r}", timeout=15000)
+        await page.wait_for_function("window.kairosBody.cue === 'listening'")
+        assert [c for k, c in await body(page, "history") if k == "cue"][-3:] == ["thinking", "speaking", "listening"]
+        own = await page.inner_text("#transcript li.kairos")
+        assert own.startswith("Robin:") and FALLBACK_LINE in own
+
+        # "Kairos" is an ordinary word to this brain: no answer, and no thinking cue.
+        lines = len([m for m in tap.down_json if m["type"] == "agent_utterance"])
+        cues = len(await body(page, "history"))
+        await page.fill("#type-text", "Leo: Hey Kairos, what do you make of that?")
+        await page.press("#type-text", "Enter")
+        await page.wait_for_selector("#transcript li:has-text('Hey Kairos, what do you make of that?')", timeout=5000)
+        await asyncio.sleep(1.5)
+        assert len([m for m in tap.down_json if m["type"] == "agent_utterance"]) == lines
+        assert "thinking" not in [c for k, c in (await body(page, "history"))[cues:] if k == "cue"]
+
+        # What the page writes about it uses the name.
+        await tap.to_client({"type": "acknowledge", "utterance_id": "u9", "reason": "a personal story"})
+        await page.wait_for_selector("#transcript li.event:has-text('Robin nods: a personal story')")
+        await page.click("#btn-call")
+        await page.wait_for_selector("#transcript li.event:has-text('calling on Robin')")
+        await page.wait_for_function("window.kairosBody.cue === 'listening'", timeout=15000)
+
+        # The shared cases: for each name, the page and the brain agree on which lines open with it.
+        cases = json.loads((BRAIN_DIR / "test" / "name-cases.json").read_text(encoding="utf-8"))["cases"]
+        checked, wrong = 0, []
+        for i, case in enumerate(cases):
+            await tap.to_client({"type": "ready", "name": case["name"], "heard_as": case["heard_as"]})
+            await tap.to_client({"type": "condition_ack", "settings": {"label": f"case-{i}"}})  # in order: the name is in
+            await page.wait_for_function(f"window.kairosBody.conditionAck && window.kairosBody.conditionAck.label === 'case-{i}'")
+            assert await body(page, "name") == case["name"]
+            texts = case["opens"] + case["does_not"]
+            got = await page.evaluate("(texts) => texts.map((t) => window.kairosBody.opensWithName(t))", texts)
+            want = [True] * len(case["opens"]) + [False] * len(case["does_not"])
+            checked += len(texts)
+            wrong += [f'{case["name"]} {case["heard_as"]}: "{t}" gave {g}' for t, g, w in zip(texts, got, want) if g is not w]
+        assert checked > 50 and not wrong, wrong
+
+        # No name, or one that is no name: it is Kairos again, with the kit's own spellings.
+        for nameless in ({"type": "ready"}, {"type": "ready", "name": "...", "heard_as": ["-"]}, {"type": "ready", "name": 7}):
+            await tap.to_client({"type": "ready", "name": "Robin"})
+            await tap.to_client(nameless)
+            await page.wait_for_function("window.kairosBody.name === 'Kairos' && document.title === 'Kairos'")
+            assert await page.inner_text("#btn-call") == "Call on Kairos"
+            assert await page.evaluate("['Hey, Kyros. Talk.', 'Robin, go ahead', '... and then', 'anything at all']"
+                                       ".map((t) => window.kairosBody.opensWithName(t))") == [True, False, False, False]
+        await page.click("#btn-session")
+        assert errors == []
+    finally:
+        await tap.stop()
+        named.stop()
