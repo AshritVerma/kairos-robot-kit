@@ -9,8 +9,9 @@
  *   4. runCritic with no Anthropic client ships immediately.
  *   5. runCritic with mock client returns parsed verdict.
  *   6. isCriticEnabled honors KAIROS_CRITIC_ENABLED=0.
+ *   7. looksComplete catches a revision that stops mid-sentence.
  */
-import { parseVerdict, runCritic, isCriticEnabled } from '../dist-server/critic.js';
+import { parseVerdict, runCritic, isCriticEnabled, looksComplete } from '../dist-server/critic.js';
 
 let failed = 0;
 function check(name, cond, detail = '') {
@@ -155,6 +156,20 @@ process.env.KAIROS_CRITIC_ENABLED = '1';
 check('KAIROS_CRITIC_ENABLED=1 enables critic', isCriticEnabled() === true);
 if (prev === undefined) delete process.env.KAIROS_CRITIC_ENABLED;
 else process.env.KAIROS_CRITIC_ENABLED = prev;
+
+
+// 7. A revision cut off mid-sentence is not shipped in place of the original.
+{
+  check('a finished question is complete', looksComplete('Would you trust it less if it said so?'));
+  check('a finished statement is complete', looksComplete('That is the tension.'));
+  check('closing quotes after the stop are fine', looksComplete('She called it \u201cfake.\u201d'));
+  check('an ellipsis counts as an ending', looksComplete('Unless\u2026'));
+  check('quote markup is ignored', looksComplete('Maya said <<q src="Maya">>it was fake.<</q>>'));
+  check('a quote mid-line does not end it', !looksComplete('If <<q src="Maya">>it was fake<</q>> then'));
+  check('a line cut mid-word is incomplete', !looksComplete('If the bot remembers your birthday, does that make it a frie'));
+  check('a line cut after a comma is incomplete', !looksComplete('Okafor-Lind found weak ties matter,'));
+  check('an empty line is incomplete', !looksComplete('   '));
+}
 
 if (failed > 0) {
   console.error(`\n${failed} check(s) failed.`);

@@ -106,3 +106,11 @@ export function parseVerdict(text: string): CriticVerdict {
   // Garbled output — be permissive and ship to avoid silencing Kairos.
   return { ship: true, reason: `critic garbled (${cleaned.slice(0, 60)}); shipping original` };
 }
+
+/** True when a line ends like a finished sentence (quote markup aside): a period,
+ *  question mark, exclamation mark or ellipsis, optionally followed by closing quotes
+ *  or brackets. Used to catch drafts that stop mid-sentence. */
+export function looksComplete(line: string): boolean {
+  const plain = line.replace(/<<\/?q[^>]*>>/g, '').trim();
+  return /[.?!\u2026]["'\u201d\u2019)\]]*$/.test(plain);
+}

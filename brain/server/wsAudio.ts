@@ -58,7 +58,7 @@ import type { BalanceSnapshot } from './balance.js';
 import type { SenseMakingResult } from './state.js';
 import { classifyCallOn, answerDirectQuestion } from './classifier.js';
 import { speak as ttsSpeak, playFiller, generateFillerAudio, type SpeakSink, type SpeakAttribution } from './speaking.js';
-import { runCritic, isCriticEnabled } from './critic.js';
+import { runCritic, isCriticEnabled, looksComplete } from './critic.js';
 import { createLlmClient, describeServices } from './llm.js';
 import { courseReadingNames } from './rag.js';
 import { FAST_MODEL, SPEECH_MODEL } from './models.js';
@@ -1103,7 +1103,13 @@ export class WsSession {
     try {
       const next = await regenerate(verdict.reason);
       const trimmed = next.trim();
-      if (trimmed) revised = trimmed;
+      // A revision that stops mid-sentence (the model ran out of room) is worse
+      // than the line the critic flagged, so the original ships instead.
+      if (trimmed && looksComplete(trimmed)) revised = trimmed;
+      else if (trimmed) {
+        console.warn(`[WS] critic revision looks cut off, shipping the original: "${trimmed.slice(-40)}"`);
+        this.eval.event('_eval.revision_incomplete', { revised: trimmed, kept: text });
+      }
     } catch (err) {
       if (signal.aborted) return;
       console.warn('[WS] critic regenerate failed, shipping original:', err);
