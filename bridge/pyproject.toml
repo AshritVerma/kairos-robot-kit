@@ -17,6 +17,10 @@ voices = ["numpy>=1.24"]
 whisper = ["numpy>=1.24", "faster-whisper>=1.0"]
 webrtcvad = ["webrtcvad-wheels>=2.0"]
 piper = ["piper-tts>=1.2"]
+rooms = ["numpy>=1.24", "sounddevice>=0.4"]  # look at the speaker, mix in a call, pick sound devices
+diy = ["pyserial>=3.5"]  # the ESP32 body over USB on Windows (Linux and macOS work without it)
+reachy-mini = ["reachy-mini", "numpy>=1.24"]
+naoqi = ["qi"]  # NAO and Pepper
 test = ["pytest>=8", "pytest-asyncio>=0.23", "numpy>=1.24"]
 
 [project.scripts]

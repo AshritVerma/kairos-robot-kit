@@ -78,4 +78,49 @@ These work with any body and need nothing from it:
 
 ## ROS 2
 
-`adapters/ros2.py` publishes `cue`, `say`, `stop` and `gesture` topics and listens for `call_on`, `dismiss`, `speech_done` and `audio`. Your robot then needs only a small node that maps those onto its own lights, gestures and text-to-speech. It is a template, not yet tested on hardware.
+`adapters/ros2.py` publishes `cue`, `say`, `stop`, `gesture` and `look_at` (std_msgs/Float32, degrees, NaN for rest) topics and listens for `call_on`, `dismiss`, `speech_done` and `audio`. Your robot then needs only a small node that maps those onto its own lights, gestures and text-to-speech. It is a template, not yet tested on hardware.
+
+## Ready-made bodies
+
+| Body | `--body` | Reaches the robot through | Speaks with | Hears with |
+|---|---|---|---|---|
+| Laptop | `laptop` | | the system voice, or Kairos's voice | the laptop's microphone |
+| Jibo | `jibo` | `--host`: his MCP tools and audio ports | his voice, or Kairos's | his microphone |
+| ROS 2 | `ros2` | topics (a template) | your node | the `audio` topic, or the laptop |
+| Misty II | `misty` | `--host`: REST API and event WebSocket | Misty's voice, or Kairos's (uploaded WAV) | the laptop |
+| Furhat | `furhat` | `--host`: the Remote API skill (port 54321) | Furhat's voice, or Kairos's (lip-synced) | the laptop |
+| Reachy Mini | `reachy-mini` | the robot's Python SDK and daemon; `--host` for the Wireless | the robot's speaker, or the laptop | the laptop, or `robot_mic=1` |
+| NAO, Pepper | `nao`, `pepper` | `--host`: NAOqi with the `qi` SDK | ALAnimatedSpeech (with gestures), or Kairos's voice | the laptop, or `robot_mic=1` |
+| DIY ESP32 | `diy` | `--opt serial=/dev/ttyUSB0`, or `--host` over Wi-Fi | the laptop | the laptop |
+
+Bodies that can't stream their own microphone use the laptop's automatically. Optional SDKs are extras: `pip install "kairos-bridge[reachy-mini]"`, `[naoqi]`, `[diy]` (pyserial, needed on Windows), `[rooms]` (numpy and sounddevice, for `--look-at`, `--mix-mic` and output devices).
+
+A body's options are its constructor's keyword arguments, given as `--opt key=value` (`--opt hand=left`, `--opt volume=70`):
+
+| Body | Options |
+|---|---|
+| `laptop` | `quiet`, `output_device` (a sound device for Kairos's voice, see rooms.md) |
+| `jibo` | `host`, `mirror_gaze` |
+| `misty` | `host`, `port` (80), `hand` (right or left), `volume` (0-100), `pubsub_url`, `timeout` |
+| `furhat` | `host`, `port` (54321), `voice`, `mirror_gaze`, `audio_host`, `audio_port`, `timeout` |
+| `reachy-mini` | `host`, `port` (8000), `speaker` (robot or laptop), `robot_mic`, `hand`, `look_height_m`, `output_device`, `media_backend` |
+| `nao`, `pepper` | `host`, `port` (9559), `animated`, `language`, `volume` (0-100), `hand`, `led_groups`, `robot_mic`, `awareness`, `listen_url` |
+| `diy` | `serial` or `host`, `tcp_port` (7777), `baud`, `output_device`, `timeout` |
+
+Notes:
+
+- Misty II: its API records audio to files rather than streaming it, so Kairos listens through the laptop. A line counts as finished when Misty reports `TextToSpeechComplete`; without the event WebSocket the bridge waits about as long as the line takes.
+- Furhat: start the Remote API skill on the robot first. For Kairos's synthesized voice the bridge serves each line as a WAV file that Furhat fetches, so Furhat must be able to reach this computer (`audio_port` fixes the port for a firewall rule). Gaze locations are taken as x to Furhat's left, y up, z ahead; `--opt mirror_gaze=1` flips x if it looks the wrong way (Jibo has the same option).
+- Reachy Mini: the antennas carry the cues (one swings out like a raised hand). Playing through the robot's speaker needs the SDK's media support (GStreamer when the robot is remote); without it the bridge speaks through the laptop and says so.
+- NAO and Pepper: the `qi` package talks to NAOqi 2.8 and later. Their autonomous life turns the head toward sounds on its own; with `--look-at doa`, add `--opt awareness=0`. The microphone (`robot_mic=1`) and Kairos's voice go through ALAudioDevice; the robot must be able to connect back to this computer for the microphone. The ROS 2 route works too: run the naoqi_driver2 package with `--body ros2` and a small node that publishes Kairos's `say` on the driver's speech topic, turns `look_at` degrees into a HeadYaw angle, and passes the driver's audio to `audio`.
+- DIY: see diy-body.md (parts, wiring, flashing, the line protocol, and a simulator to try it without hardware).
+
+None of the robot bodies has been tested on hardware yet: each is tested against a stand-in (a stub HTTP and WebSocket server for Misty and Furhat, fake `reachy_mini` and `qi` modules, the DIY simulator over TCP and a pseudo-terminal) that checks the calls each cue, line, nod and turn makes.
+
+## Turning, nodding and the recording light
+
+- `look_at(azimuth_deg)`: turn toward a direction, in degrees: 0 straight ahead, positive to the robot's left, None back to rest. `--look-at doa` calls it from a microphone array's estimate of where the voice comes from (rooms.md). Jibo turns his head, Misty and NAO/Pepper turn the head, Furhat attends a point, Reachy Mini points its head (and turns its body when needed), the DIY body turns its pan servo and lights an LED on that side, the laptop prints the direction, ROS 2 publishes it.
+- `acknowledge()`: a silent nod; every robot body nods (Jibo and NAO/Pepper with an animation or head move, the DIY body with its tilt servo).
+- `show_recording(on)`: the DIY body lights a red LED while the session is recorded.
+
+To run several bodies at once (`--multi`), or to bring in people on a video call, see rooms.md.
