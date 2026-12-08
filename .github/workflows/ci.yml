@@ -1,0 +1,114 @@
+# Runs on every push to main and on pull requests: the anonymity check, then the
+# brain's, the evaluation tools', the bridge's and the firmware's tests. None of them
+# needs an API key or a robot.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  anonymity:
+    name: Anonymity check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # The generic checks always run. To check your own names too, add them as a repository
+      # secret called ANON_TERMS (one term per line, like the file install-hooks.sh takes).
+      - name: Look for anything that would identify the authors
+        env:
+          ANON_TERMS: ${{ secrets.ANON_TERMS }}
+        run: |
+          if [ -n "$ANON_TERMS" ]; then
+            printf '%s\n' "$ANON_TERMS" > "$RUNNER_TEMP/anon-terms.txt"
+            python scripts/anon_check.py --terms "$RUNNER_TEMP/anon-terms.txt"
+          else
+            python scripts/anon_check.py
+          fi
+      - name: The pre-commit hook's own tests
+        run: bash scripts/test-hooks.sh
+
+  brain:
+    name: Brain and evaluation tools (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["20", "24"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: brain/package-lock.json
+      - name: Install
+        working-directory: brain
+        run: npm ci --no-audit --no-fund
+      - name: Brain tests (they build it first)
+        working-directory: brain
+        run: npm test
+      - name: Evaluation tools
+        run: bash eval/test.sh
+
+  bridge:
+    name: Bridge and bodies (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: brain/package-lock.json
+      - name: Build the brain (some bridge tests run against it, without keys)
+        working-directory: brain
+        run: npm ci --no-audit --no-fund && npm run build
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: bridge/pyproject.toml
+      - name: Install the bridge
+        run: pip install -e "bridge[test]"
+      # On the newest Python, also the tests of the browser body and the phone remote, in the
+      # runner's own Chrome, and the one that needs ffmpeg to make an MP3.
+      - name: Install Playwright and ffmpeg
+        if: matrix.python == '3.13'
+        run: |
+          pip install playwright
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - name: Bridge tests
+        working-directory: bridge
+        run: pytest -rs
+
+  firmware:
+    name: DIY body's firmware (protocol and display logic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and run the protocol test
+        working-directory: firmware/esp32-kairos/test
+        run: |
+          g++ -std=c++11 -Wall protocol_test.cpp -o "$RUNNER_TEMP/protocol_test"
+          "$RUNNER_TEMP/protocol_test" protocol_vectors.txt

@@ -220,7 +220,7 @@ cd bridge && pip install -e ".[test]" && pytest
 bash eval/test.sh
 ```
 
-None of them needs an API key. With a brain running, `KAIROS_LIVE_BRAIN=ws://127.0.0.1:8787/ws/audio pytest bridge/tests/test_live_brain.py` checks the bridge against it, and a rehearsal checks everything with real speech.
+None of them needs an API key, and `.github/workflows/ci.yml` runs all of them, with the anonymity check, on every push. With a brain running, `KAIROS_LIVE_BRAIN=ws://127.0.0.1:8787/ws/audio pytest bridge/tests/test_live_brain.py` checks the bridge against it, and a rehearsal checks everything with real speech.
 
 ## Sharing it for double-blind review
 
