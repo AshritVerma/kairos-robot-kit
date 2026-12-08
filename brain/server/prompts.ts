@@ -587,7 +587,7 @@ ${recentKairos}
 
 ${s.proposed_contribution}
 
-## Moreausion`;
+## Decision`;
 }
 
 // ── Loop 4: Direct-question answer ─────────────────────────────

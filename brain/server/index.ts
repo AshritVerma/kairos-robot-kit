@@ -300,7 +300,7 @@ app.post('/api/contribution/check', async (req: Request, res: Response) => {
 
   discussionParts.push(
     '',
-    'Moreaude if Kairos should signal it has something worth exploring right now.',
+    'Decide if Kairos should signal it has something worth exploring right now.',
     'The live conversation is your primary material. Invoke a reading or past discussion only if the connection is genuinely illuminating — but a strong contribution can stand on the discussion alone.',
     'Return strict JSON with keys: shouldSpeak (boolean), rationale (string), confidence (number 0-1), suggestedAngle (string).'
   );

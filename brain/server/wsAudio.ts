@@ -509,7 +509,7 @@ export class WsSession {
       ms: Date.now() - senseStarted,
     });
 
-    // Moreausion routing.
+    // Decision routing.
     if (result.action === 'pass') {
       console.log(`[WS] sensemaking: pass — ${result.reason}`);
       // Restore listening only if we're not currently mid-draft or raised.

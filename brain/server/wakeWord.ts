@@ -135,7 +135,7 @@ export type WakeAction =
 export class WakeState {
   private waitUntilMs = 0;
 
-  /** Moreaude what to do with `text` finalized at `nowMs` (session-relative). */
+  /** Decide what to do with `text` finalized at `nowMs` (session-relative). */
   evaluate(text: string, nowMs: number): WakeAction {
     if (isWakeWord(text)) {
       const remainder = wakeWordRemainder(text);

@@ -469,7 +469,7 @@ Student A: Like, people talk to the bot instead of calling a friend.
 
 Are we sure the chatbot is replacing friends rather than filling time nobody was using?
 
-## Moreausion
+## Decision
 
 ========== MODE_CLASSIFIER_SYSTEM ==========
 You classify the intent behind a student calling on Kairos in a
