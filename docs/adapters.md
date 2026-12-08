@@ -78,7 +78,7 @@ These work with any body and need nothing from it:
 
 ## ROS 2
 
-`adapters/ros2.py` publishes `cue`, `say`, `stop`, `gesture` and `look_at` (std_msgs/Float32, degrees, NaN for rest) topics and listens for `call_on`, `dismiss`, `speech_done` and `audio`. Your robot then needs only a small node that maps those onto its own lights, gestures and text-to-speech. It is a template, not yet tested on hardware.
+`adapters/ros2.py` publishes `cue`, `say`, `stop`, `gesture` and `look_at` (std_msgs/Float32, degrees, NaN for rest) topics and listens for `call_on`, `dismiss`, `speech_done` and `audio`. Your robot then needs only a small node that maps those onto its own lights, gestures and text-to-speech. It is a template, not yet tested on hardware; `bridge/tests/test_ros2.py` checks its topics against fake ROS modules.
 
 ## Ready-made bodies
 
@@ -100,7 +100,7 @@ A body's options are its constructor's keyword arguments, given as `--opt key=va
 | Body | Options |
 |---|---|
 | `laptop` | `quiet`, `output_device` (a sound device for Kairos's voice, see rooms.md) |
-| `jibo` | `host`, `mirror_gaze` |
+| `jibo` | `host`, `mirror_gaze`, `mcp_port` (9010), `audio_port` (3838) |
 | `misty` | `host`, `port` (80), `hand` (right or left), `volume` (0-100), `pubsub_url`, `timeout` |
 | `furhat` | `host`, `port` (54321), `voice`, `mirror_gaze`, `audio_host`, `audio_port`, `timeout` |
 | `reachy-mini` | `host`, `port` (8000), `speaker` (robot or laptop), `robot_mic`, `hand`, `look_height_m`, `output_device`, `media_backend` |
@@ -115,7 +115,7 @@ Notes:
 - NAO and Pepper: the `qi` package talks to NAOqi 2.8 and later. Their autonomous life turns the head toward sounds on its own; with `--look-at doa`, add `--opt awareness=0`. The microphone (`robot_mic=1`) and Kairos's voice go through ALAudioDevice; the robot must be able to connect back to this computer for the microphone. The ROS 2 route works too: run the naoqi_driver2 package with `--body ros2` and a small node that publishes Kairos's `say` on the driver's speech topic, turns `look_at` degrees into a HeadYaw angle, and passes the driver's audio to `audio`.
 - DIY: see diy-body.md (parts, wiring, flashing, the line protocol, and a simulator to try it without hardware).
 
-None of the robot bodies has been tested on hardware yet: each is tested against a stand-in (a stub HTTP and WebSocket server for Misty and Furhat, fake `reachy_mini` and `qi` modules, the DIY simulator over TCP and a pseudo-terminal) that checks the calls each cue, line, nod and turn makes.
+Jibo has run Kairos in a short pilot. The other robot bodies have not been tested on hardware yet. Every body, Jibo included, is tested against a stand-in that checks the calls each cue, line, nod and turn makes: a stand-in for Jibo's MCP tools, speaker and microphone, a stub HTTP and WebSocket server for Misty and Furhat, fake `reachy_mini`, `qi` and `rclpy` modules, and the DIY simulator over TCP and a pseudo-terminal. If you run one of them on its robot, a note on what worked and what didn't is welcome.
 
 ## Turning, nodding and the recording light
 
