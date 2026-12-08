@@ -501,6 +501,72 @@ def test_the_command_asks_on_a_terminal():
     assert "NOT SEEN          hand       they said: 'the ring stayed dark'" in out and "To look into: hand (NOT SEEN)" in out
 
 
+@pytest.mark.skipif(os.name != "posix", reason="pseudo-terminals and signals are POSIX")
+async def test_a_check_that_loses_its_terminal_or_is_told_to_end_still_puts_the_body_back():
+    import pty
+    import select
+    import signal
+
+    class OnTerminal:
+        """The command checking the DIY simulator's hand, on a pseudo-terminal, up to its first question."""
+
+        async def start(self):
+            self.sim = DiySimulator()
+            server = await bind_any_async(lambda port: self.sim.serve_tcp("127.0.0.1", port))
+            self.master, slave = pty.openpty()
+            self.proc = subprocess.Popen(
+                [sys.executable, "-m", "kairos_bridge.check", "--body", "diy", "--host", "127.0.0.1", "--opt",
+                 f"tcp_port={server.sockets[0].getsockname()[1]}", "--only", "hand", "--pause", "0"],
+                cwd=BRIDGE, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            os.close(slave)
+            self.out = ""
+            await self.until("Press Enter to start")
+            os.write(self.master, b"\n")
+            await self.until("Did you see that?")  # the hand is up, and it waits for an answer
+            assert self.sim.state.cue == "hand"
+            return self
+
+        async def until(self, text: str) -> None:
+            deadline = time.monotonic() + 30
+            while text not in self.out:
+                assert time.monotonic() < deadline, f"never saw {text!r} in: {self.out}"
+                ready, _, _ = await asyncio.to_thread(select.select, [self.proc.stdout], [], [], 0.2)
+                if ready:
+                    self.out += os.read(self.proc.stdout.fileno(), 4096).decode()
+
+        async def end(self) -> str:
+            rest, _ = await asyncio.to_thread(self.proc.communicate, None, 30)
+            return self.out + rest.decode()
+
+        async def close(self) -> None:
+            self.proc.kill()
+            if self.master is not None:
+                os.close(self.master)
+            await self.sim.close()
+
+    # The terminal goes away (a closed window, a dropped connection): no answer will come, so it finishes.
+    run = await OnTerminal().start()
+    try:
+        os.close(run.master)
+        run.master = None
+        out = await run.end()
+        assert run.proc.returncode == 0 and "no more answers" in out and "accepted          hand" in out, out
+        assert (run.sim.state.cue, run.sim.state.commands[-1]) == ("listening", "look rest")  # back at rest
+    finally:
+        await run.close()
+
+    # Told to end while the hand is up (`kill`, a closed session): it stops as Ctrl-C would.
+    run = await OnTerminal().start()
+    try:
+        run.proc.send_signal(signal.SIGTERM)
+        out = await run.end()
+        assert run.proc.returncode == 130 and "stopped; the body is back at rest" in out, out
+        assert "=== kairos-check report ===" in out and "ok                connect" in out
+        assert (run.sim.state.cue, run.sim.state.commands[-1]) == ("listening", "look rest")
+    finally:
+        await run.close()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="uses a pipe as the terminal")
 async def test_a_key_pressed_before_the_question_is_not_an_answer(monkeypatch, capsys):
     read_end, write_end = os.pipe()

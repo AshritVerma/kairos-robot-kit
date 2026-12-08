@@ -34,6 +34,7 @@ import inspect
 import math
 import platform
 import re
+import signal
 import socket
 import statistics
 import subprocess
@@ -696,8 +697,13 @@ class Terminal:
         try:
             for line in sys.stdin:
                 self.loop.call_soon_threadsafe(self.lines.put_nowait, line)
-            self.loop.call_soon_threadsafe(self.lines.put_nowait, None)
-        except (RuntimeError, ValueError):  # the check is over
+        except (OSError, ValueError):  # the terminal went away (a closed window, a dropped connection)
+            pass
+        except RuntimeError:  # the check is over
+            return
+        try:
+            self.loop.call_soon_threadsafe(self.lines.put_nowait, None)  # no more answers
+        except RuntimeError:
             pass
 
     async def ask(self, prompt: str) -> str:
@@ -710,6 +716,19 @@ class Terminal:
             print()
             raise EOFError
         return line.rstrip("\r\n")
+
+
+def stop_on_signals(running: "asyncio.Future") -> None:
+    """Have a request to end the program (a closed terminal, `kill`) stop the check as Ctrl-C does,
+    so that the body is still put back to rest. Where the system can't do that, nothing changes."""
+    loop = asyncio.get_running_loop()
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            try:
+                loop.add_signal_handler(number, running.cancel)
+            except (NotImplementedError, RuntimeError, ValueError):  # Windows, or not the main thread
+                pass
 
 
 def parse_args(argv=None):
@@ -758,7 +777,13 @@ async def main(args) -> int:
             await terminal.ask("[check] Press Enter to start (Ctrl-C stops it at any time) ")
         except EOFError:
             check.ask = None
-    await check.run()
+    running = asyncio.ensure_future(check.run())
+    stop_on_signals(running)
+    try:
+        await running
+    except asyncio.CancelledError:  # told to stop: run() has already put the body back to rest
+        print(f"\n[check] stopped; the body is back at rest. What it got through:\n\n{check.report()}\n")
+        return 130
     report = check.report()
     print(f"\n{report}\n")
     if args.report:
