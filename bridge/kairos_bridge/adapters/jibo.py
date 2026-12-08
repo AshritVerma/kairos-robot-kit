@@ -2,7 +2,8 @@
 
 Talks to Jibo over the local network: the MCP tools of its `@be/be` skill on
 port 9010 (speech, light ring, screen, animations) and its microphone and
-speaker on port 3838. Before running: put Jibo on the same Wi-Fi, launch
+speaker on port 3838 (the options `mcp_port` and `audio_port`, if you reach
+them through other ports). Before running: put Jibo on the same Wi-Fi, launch
 `@be/be` from its Skill Manager, and tick "Enable MCP server" and "Allow
 network access". Give the bridge his name or IP address (`--host` or JIBO_HOST).
 
@@ -29,6 +30,8 @@ import websockets
 
 from ..body import Body, Cue
 
+MCP_PORT = 9010  # his `@be/be` skill's MCP tools: speech, light ring, screen, animations
+AUDIO_PORT = 3838  # his microphone (/openai) and his speaker (/play)
 MIC_RATE = 24000  # /openai: mono 16-bit PCM, echo-cancelled
 MIC_STALL_S = 3.0  # the stream sends ~9 chunks a second, so this much silence means it died
 LEAD_S = 0.5  # how far ahead of playback audio is sent; also roughly how late a stop takes effect
@@ -58,10 +61,11 @@ class McpError(RuntimeError):
 class JiboClient:
     """Blocking client for Jibo's MCP tools and audio ports."""
 
-    def __init__(self, host: str):
+    def __init__(self, host: str, mcp_port: int = MCP_PORT, audio_port: int = AUDIO_PORT):
         self.host = host
         self.ip = resolve_ipv4(host)
-        self._mcp_url = f"http://{self.ip}:9010/mcp"
+        self.audio_port = audio_port
+        self._mcp_url = f"http://{self.ip}:{mcp_port}/mcp"
         self._http = requests.Session()
         self._ids = itertools.count(1)
         self._session_id: str | None = None
@@ -129,7 +133,7 @@ class JiboClient:
     def play(self, pcm_frames, rate: int) -> None:
         """Stream mono 16-bit PCM to his speaker as it arrives. He never answers a
         streamed upload, so a read timeout after the last chunk is the normal way out."""
-        url = f"http://{self.ip}:3838/play?channels=1&samplerate={rate}&bitdepth=16"
+        url = f"http://{self.ip}:{self.audio_port}/play?channels=1&samplerate={rate}&bitdepth=16"
         for attempt in range(2):
             try:
                 requests.post(url, data=pcm_frames, headers={"Content-Type": "audio/raw"}, timeout=(3, 0.5))
@@ -150,18 +154,20 @@ class JiboBody(Body):
     has_own_voice = True
     can_play_audio = True
 
-    def __init__(self, host: str | None = None, mirror_gaze: bool = False):
+    def __init__(self, host: str | None = None, mirror_gaze: bool = False, mcp_port: int = MCP_PORT,
+                 audio_port: int = AUDIO_PORT):
         host = host or os.environ.get("JIBO_HOST")
         if not host:
             raise SystemExit("Give Jibo's name or IP address with --host or JIBO_HOST.")
         self.host = host
         self.mirror_gaze = bool(mirror_gaze)
+        self.mcp_port, self.audio_port = int(mcp_port), int(audio_port)
         self.jibo: JiboClient | None = None
         self._stop = threading.Event()
         self._cue: Cue | None = None
 
     async def connect(self) -> None:
-        self.jibo = await asyncio.to_thread(lambda: JiboClient(self.host).connect())
+        self.jibo = await asyncio.to_thread(lambda: JiboClient(self.host, self.mcp_port, self.audio_port).connect())
         await self._do(self.jibo.light_off)
         await self._do(self.jibo.clear_screen)
 
@@ -178,7 +184,7 @@ class JiboBody(Body):
 
     async def mic(self):
         """PCM from his microphone, reconnecting whenever the stream drops or goes quiet."""
-        url = f"ws://{self.jibo.ip}:3838/openai"
+        url = f"ws://{self.jibo.ip}:{self.jibo.audio_port}/openai"
         while True:
             try:
                 async with websockets.connect(url, max_size=None, open_timeout=5, ping_interval=None) as ws:
