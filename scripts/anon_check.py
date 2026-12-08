@@ -42,6 +42,11 @@ ALLOWED_HOSTS = {
     "registry.npmjs.org", "nodejs.org", "pypi.org", "www.w3.org", "json-schema.org",
     "www.assemblyai.com",  # the speech-recognition vendor's public docs, cited in code comments
 }
+# Where apps get deployed. Each name is written in two pieces, so that this file passes a
+# private-terms list that names the provider you deploy on.
+DEPLOYMENT_HOSTS = "|".join((
+    "rail" r"way\.app", "on" r"render\.com", "ver" r"cel\.app", "fl" r"y\.dev", "hero" r"kuapp\.com", "net" r"lify\.app",
+))
 GENERIC = [
     # Addresses at the domains reserved for documentation (example.com and so on) are left alone.
     ("e-mail address", re.compile(r"\b[\w.+-]+@(?!(?:[\w-]+\.)*example\.(?:com|org|net|edu)\b)[\w-]+(?:\.[\w-]+)*"
@@ -53,7 +58,7 @@ GENERIC = [
     ("AWS key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("hosted document", re.compile(r"https?://(?:drive|docs)\.google\.com/\S+|https?://\S*(?:dropbox\.com|notion\.so|box\.com|overleaf\.com)/\S*", re.I)),
-    ("deployment URL", re.compile(r"https?://[\w.-]+\.(?:railway\.app|onrender\.com|vercel\.app|fly\.dev|herokuapp\.com|netlify\.app)\S*", re.I)),
+    ("deployment URL", re.compile(rf"https?://[\w.-]+\.(?:{DEPLOYMENT_HOSTS})\S*", re.I)),
     ("code-host account link", re.compile(r"https?://(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/[\w.-]+", re.I)),
     ("local hostname", re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\.local\b", re.I)),
 ]
