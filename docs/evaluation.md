@@ -1,6 +1,6 @@
 # Evaluating Kairos with scripted scenes
 
-`eval/` replays invented seminar scenes through a running brain and scores what Kairos did. No person's words are involved: every line in `eval/scenes.json` is invented, and so are the readings the students discuss. The scorer reads both these runs and the runs of the earlier harness, which is how the paper's numbers were checked ([eval/VALIDATION.md](../eval/VALIDATION.md)).
+`eval/` replays invented seminar scenes through a running brain and scores what Kairos did. No person's words are involved: every line in `eval/scenes.json` is invented, and so are the readings the students discuss. The scorer reads both these runs and the runs of the earlier harness, the one behind the paper's numbers.
 
 | File | What it is |
 |---|---|
@@ -9,7 +9,7 @@
 | `eval/run.mjs` | Plays scenes into one running brain and records everything to `<out>/<label>.events.jsonl` |
 | `eval/run-all.sh` | Starts one brain per condition and repetition, runs the scenes, stops the brains, scores the runs |
 | `eval/score.mjs` | Prints Table 2 per condition and the measures quoted with it (`--json` for every number) |
-| `eval/codes/` | Codes for Kairos's lines (`paper-story-replies.csv`) and the script that imported them |
+| `eval/codes/import-codes.mjs` | Turns a coding table that quotes Kairos's lines into a codes file |
 | `eval/judge/rubric.md` | The rubrics for the optional language-model coders (the judge, and the seminar analysis) |
 | `eval/simulate/` | An optional simulated seminar: a language model plays the room |
 | `eval/test.sh` | The tests (no API keys) |
@@ -123,23 +123,15 @@ run,scene,line_id,code,text_sha1,source,note
 
 `line_id` is 1 for Kairos's first line in that scene run, 2 for the second, and so on (fillers and repeats not counted). Codes are `test`, `invite` or `other` for story replies and `corrects` or `misses` for the misattributed argument. `text_sha1` (optional) is the first 12 hex digits of the SHA-1 of the line with quote markup removed and white space collapsed (`lineHash` in `eval/lib/common.mjs`); a code whose fingerprint does not match the line is ignored with a warning, so a codes file cannot silently code the wrong words. Pass files with `--codes` (repeatable; later files win).
 
-`eval/codes/paper-story-replies.csv` holds the codes of the 60 story replies in the paper's runs: 57 imported from the earlier analysis's coding table with `eval/codes/import-codes.mjs`, which matches each quoted line to its run and keeps only its position and fingerprint, and the 3 replies of the policy runs, coded as the paper codes them. The same script imports any coding table that quotes lines (`run, scene, code, text`).
+`eval/codes/import-codes.mjs` imports a coding table that quotes lines (`run, scene, code, text`): it matches each quoted line to its run and keeps only its position and fingerprint, so a codes file holds none of the words.
 
 ## The judge (optional)
 
 `--judge anthropic` or `--judge openai` codes every story reply and misattribution reply that no codes file covers, with a language model, under the rubric in `eval/judge/rubric.md` (the section's text is the whole system prompt). It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (from the environment or `brain/.env`); `--judge-model` picks the model (default `claude-sonnet-5-5` or `gpt-4o-mini`) and `--judge-url` the API base (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`; any OpenAI-compatible server works). Its codes go to `judge-codes.csv` in the first runs folder (`--judge-out`), with the model's reason in `note`, and are reused rather than asked again; check them, correct them, and pass the file with `--codes` to make them your own. Codes files always win over the judge. Nothing else needs a key, and the tests use a local stand-in.
 
-## Reproducing the paper's tables
+## Making the paper's table with this kit
 
-The paper's Table 2 and the numbers quoted with it come from 17 runs of the earlier harness (batches `main`, `extra2` and `ack`), plus 3 runs of the policy condition (batch `policy`) for its last column. With those folders:
-
-```
-node eval/score.mjs <runs>/main <runs>/extra2 <runs>/ack <runs>/policy --codes eval/codes/paper-story-replies.csv --order B,A,C,D,E,P
-```
-
-Leave out `<runs>/policy` for the numbers the paper pools over the 17 runs (decisions, the gap, readiness, questions).
-
-[eval/VALIDATION.md](../eval/VALIDATION.md) sets the output beside the paper's numbers and explains every difference. To make the same table with this kit: `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran.
+Run `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran. The paper's own runs are not in this repository, because they quote a course's real readings.
 
 ## Simulated seminars (optional)
 

@@ -5,7 +5,7 @@
 // harness (eval/run.mjs) and from the earlier harness alike.
 //
 //   node eval/score.mjs eval/runs/20261208_140000
-//   node eval/score.mjs <runs>/main <runs>/extra2 <runs>/ack --codes eval/codes/paper-story-replies.csv --order B,A,C,D,E
+//   node eval/score.mjs eval/runs/20261208_140000 eval/runs/20261209_101500 --codes my-codes.csv --order B,A,C,D,E
 //
 // Options:
 //   --scenes LIST       scenes counted in Table 2 and the timing measures (default S01-S11; "all" for every scene)
