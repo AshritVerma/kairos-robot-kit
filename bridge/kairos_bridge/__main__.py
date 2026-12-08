@@ -7,6 +7,10 @@
 Keys: c call on Kairos, d dismiss, r say that again, s stop talking, m mute the
 mic, w start the session, e end it, t type a line (brain needs
 KAIROS_ALLOW_INJECT=1), q quit.
+
+Optional features (cli_features.py): condition settings (--label, --nod, ...),
+a phone remote (--remote PORT), speech recognition and voice tracking on this
+computer (--asr whisper, --track-voices) and the laptop's voice (--tts).
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import asyncio
 import sys
 import threading
 
+from . import cli_features
 from .adapters import BODIES, make_body
 from .adapters.laptop import laptop_mic
 from .bridge import DEFAULT_BRAIN_URL, Bridge
@@ -39,6 +44,7 @@ def parse_args(argv=None):
     p.add_argument("--ros-mic-rate", type=int, default=16000, help="sample rate of the ros2 audio topic")
     p.add_argument("--describe", help="one sentence about the body, for when someone asks what Kairos is")
     p.add_argument("--seconds", type=float, help="quit after this many seconds (for scripted tests)")
+    cli_features.add_arguments(p)
     return p.parse_args(argv)
 
 
@@ -100,7 +106,10 @@ async def main(args) -> None:
     if args.mic == "laptop":
         rate = body.mic_rate
         mic = lambda: laptop_mic(rate)  # noqa: E731
-    bridge = Bridge(body, args.brain, voice=voice, mic=mic, record=args.record)
+    features = cli_features.Features(args, body)
+    await features.prepare()
+    bridge = Bridge(body, args.brain, voice=voice, mic=mic, record=args.record, **features.bridge_options())
+    await features.start(bridge)
     runner = asyncio.create_task(bridge.run(start=not args.no_start))
     print(f"[kairos] {body.name} body, brain at {args.brain}. {KEYS}")
     if args.seconds:
@@ -111,6 +120,7 @@ async def main(args) -> None:
         start_key_reader(asyncio.get_running_loop(), keys)
         await handle_keys(bridge, keys)
     await runner
+    await features.stop()
 
 
 def _cli() -> None:

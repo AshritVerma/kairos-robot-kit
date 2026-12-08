@@ -41,7 +41,7 @@ class Body:
     Required: `show` and, if `has_own_voice`, `say`.
     Optional: `mic` (else run the bridge with another microphone), `play` (for
     the agent's synthesized voice), `stop_speaking`, `remind`, `acknowledge`,
-    `look_at`, `connect`, `close`.
+    `look_at`, `show_recording`, `connect`, `close`.
     """
 
     #: Short name sent to the brain (it appears in recorded runs).
@@ -106,12 +106,22 @@ class Body:
         """Cut off whatever the robot is saying or playing."""
 
     async def acknowledge(self) -> None:
-        """A silent acknowledgment, such as a nod, that takes no turn. The brain
-        does not ask for it yet; it is here for bodies that want to try it."""
+        """A silent acknowledgment that takes no turn: a nod, a glance toward the
+        speaker. The brain asks for it (an `acknowledge` message) when the
+        session's condition offers it (`--nod`), for example after someone shares
+        something personal. Keep it short and quiet; it must not look like a
+        raised hand."""
 
-    async def look_at(self, target: Optional[str]) -> None:
-        """Turn toward a person or direction, if the body can. `target` is a
-        speaker label from the transcript, or None for straight ahead."""
+    async def look_at(self, azimuth_deg: Optional[float]) -> None:
+        """Turn toward a direction, if the body can: degrees from straight ahead,
+        positive to the robot's left, negative to its right. None means the rest
+        pose (straight ahead)."""
+
+    # ── Privacy ─────────────────────────────────────────────────────────
+    async def show_recording(self, on: bool) -> None:
+        """Show whether the session is being recorded (the transcript and Kairos's
+        decisions, never audio): a small light, an icon or a line on a screen.
+        Called when recording starts (`on=True`) and when it stops."""
 
 
 def now() -> float:

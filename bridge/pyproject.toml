@@ -9,11 +9,15 @@ description = "Put Kairos, an AI discussion participant, into any robot."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["websockets>=12", "requests>=2.31"]
+dependencies = ["websockets>=13", "requests>=2.31"]
 
 [project.optional-dependencies]
 laptop = ["sounddevice>=0.4"]
-test = ["pytest>=8", "pytest-asyncio>=0.23"]
+voices = ["numpy>=1.24"]
+whisper = ["numpy>=1.24", "faster-whisper>=1.0"]
+webrtcvad = ["webrtcvad-wheels>=2.0"]
+piper = ["piper-tts>=1.2"]
+test = ["pytest>=8", "pytest-asyncio>=0.23", "numpy>=1.24"]
 
 [project.scripts]
 kairos-bridge = "kairos_bridge.__main__:_cli"
@@ -21,5 +25,9 @@ kairos-bridge = "kairos_bridge.__main__:_cli"
 [tool.setuptools.packages.find]
 include = ["kairos_bridge*"]
 
+[tool.setuptools.package-data]
+kairos_bridge = ["web/*.html"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+pythonpath = ["."]
