@@ -52,7 +52,7 @@ if (!(gap > 0)) fail('--gap must be a number of seconds');
 const { prices, problems } = parsePrices(priceText);
 if (problems.length) {
   fail(`Couldn't read ${problems.length === 1 ? 'this price' : 'these prices'}: ${problems.join('; ')}. `
-    + 'Give each as MODEL=IN/OUT, in dollars per million tokens, such as my-model=1/5.');
+    + 'Give each as MODEL=IN/OUT, in dollars per million tokens, such as my-model=0.40/2.00.');
 }
 
 if (!run) {

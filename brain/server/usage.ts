@@ -5,10 +5,10 @@
  * after-class report adds them up and, given prices, estimates the cost.
  *
  * The kit ships no prices, because they change. Give your own, in US dollars
- * per million tokens in and out:
+ * per million tokens in and out (the numbers here are placeholders):
  *
- *   KAIROS_MODEL_PRICES="my-fast-model=1/5, my-speech-model=5/25"
- *   npm run report -- <run> --prices "my-fast-model=1/5, my-speech-model=5/25"
+ *   KAIROS_MODEL_PRICES="my-fast-model=0.40/2.00, my-speech-model=4.00/20.00"
+ *   npm run report -- <run> --prices "my-fast-model=0.40/2.00, my-speech-model=4.00/20.00"
  */
 
 import type Anthropic from '@anthropic-ai/sdk';
@@ -136,7 +136,7 @@ export interface Price {
 export type Prices = Record<string, Price>;
 
 /**
- * Prices from text like "my-fast-model=1/5, my-speech-model=5/25": for each
+ * Prices from text like "my-fast-model=0.40/2.00, my-speech-model=4.00/20.00": for each
  * model, dollars per million tokens in, a slash, dollars per million tokens out.
  * `problems` lists the entries that could not be read.
  */
