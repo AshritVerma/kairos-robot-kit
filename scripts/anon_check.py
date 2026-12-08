@@ -43,7 +43,9 @@ ALLOWED_HOSTS = {
     "www.assemblyai.com",  # the speech-recognition vendor's public docs, cited in code comments
 }
 GENERIC = [
-    ("e-mail address", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.(?:edu|com|org|net|io|ai|dev|ac\.\w+|de|fr|uk|ch|se)\b", re.I)),
+    # Addresses at the domains reserved for documentation (example.com and so on) are left alone.
+    ("e-mail address", re.compile(r"\b[\w.+-]+@(?!(?:[\w-]+\.)*example\.(?:com|org|net|edu)\b)[\w-]+(?:\.[\w-]+)*"
+                                  r"\.(?:edu|com|org|net|io|ai|dev|ac\.\w+|de|fr|uk|ch|se)\b", re.I)),
     ("home-directory path", re.compile(r"(?:/Users/|/home/)(?!(?:runner|user|you|name|node|app)\b)[A-Za-z0-9._-]+"
                                        r"|[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+")),
     ("Anthropic key", re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}")),
