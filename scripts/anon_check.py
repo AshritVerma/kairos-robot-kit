@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Check that the repository is safe to share for double-blind review.
+
+Generic checks (always on): e-mail addresses, home-directory paths, API keys and
+private keys, links to hosted documents, deployments and code-host accounts,
+local hostnames, and any other link to review by hand. Binary files (images,
+PDFs, documents) are listed for a look at their metadata and content.
+
+Private terms (names, institutions, project and course names) are kept OUT of
+the repository, in a file of one term per line, given with --terms, the
+KAIROS_ANON_TERMS environment variable, or a git-ignored .anon-terms.txt at the
+repository root. A plain term matches case-insensitively as a whole word; a line
+written /like this/ is a regular expression (also case-insensitive; use (?-i:...)
+for a case-sensitive part). Lines starting with # are comments.
+
+    python scripts/anon_check.py --terms ~/private/anon-terms.txt
+
+Exits with 1 if anything is found.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKIP_DIRS = {".git", "node_modules", "dist-server", "data", "__pycache__", ".pytest_cache", ".venv", "logs"}
+BINARY_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".docx", ".pptx", ".xlsx", ".mp3", ".wav",
+               ".mp4", ".mov", ".zip", ".tgz", ".gz"}
+LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock"}
+TEXT_LIMIT = 5_000_000
+
+ALLOWED_HOSTS = {
+    "127.0.0.1", "localhost", "example.com", "example.org",
+    "api.anthropic.com", "api.openai.com", "api.elevenlabs.io", "api.assemblyai.com", "streaming.assemblyai.com",
+    "registry.npmjs.org", "nodejs.org", "pypi.org", "www.w3.org", "json-schema.org",
+}
+GENERIC = [
+    ("e-mail address", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.(?:edu|com|org|net|io|ai|dev|ac\.\w+|de|fr|uk|ch|se)\b", re.I)),
+    ("home-directory path", re.compile(r"(?:/Users/|/home/)(?!(?:runner|user|you|name|node|app)\b)[A-Za-z0-9._-]+"
+                                       r"|[A-Za-z]:\\{1,2}Users\\{1,2}[A-Za-z0-9._-]+")),
+    ("Anthropic key", re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}")),
+    ("OpenAI-style key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
+    ("AWS key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("hosted document", re.compile(r"https?://(?:drive|docs)\.google\.com/\S+|https?://\S*(?:dropbox\.com|notion\.so|box\.com|overleaf\.com)/\S*", re.I)),
+    ("deployment URL", re.compile(r"https?://[\w.-]+\.(?:railway\.app|onrender\.com|vercel\.app|fly\.dev|herokuapp\.com|netlify\.app)\S*", re.I)),
+    ("code-host account link", re.compile(r"https?://(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/[\w.-]+", re.I)),
+    ("local hostname", re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\.local\b", re.I)),
+]
+URL_RE = re.compile(r"https?://([\w.-]+)[^\s\"'`)<>]*")
+
+
+def repo_files() -> list[Path]:
+    """Files git would commit (tracked plus untracked, minus ignored); every file if git isn't set up."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True,
+                             text=True, check=True).stdout
+        files = [ROOT / line for line in out.splitlines() if line]
+    except (OSError, subprocess.CalledProcessError):
+        files = [p for p in ROOT.rglob("*") if p.is_file()]
+    return sorted(p for p in files if p.is_file() and not (set(p.relative_to(ROOT).parts) & SKIP_DIRS))
+
+
+def load_terms(path: str | None) -> tuple[str | None, list[tuple[str, re.Pattern]]]:
+    for candidate in (path, os.environ.get("KAIROS_ANON_TERMS"), str(ROOT / ".anon-terms.txt")):
+        if not candidate:
+            continue
+        p = Path(candidate).expanduser()
+        if not p.is_file():
+            if candidate == path:
+                sys.exit(f"terms file not found: {path}")
+            continue
+        terms = []
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.split("  #", 1)[0].strip()
+            if not line or line.startswith("#"):
+                continue
+            if len(line) > 2 and line.startswith("/") and line.endswith("/"):
+                terms.append((line, re.compile(line[1:-1], re.I)))
+            else:
+                terms.append((line, re.compile(rf"(?<!\w){re.escape(line)}(?!\w)", re.I)))
+        return str(p), terms
+    return None, []
+
+
+def allowed(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in ALLOWED_HOSTS)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--terms", help="file of private terms (one per line, or /regex/)")
+    args = ap.parse_args(argv)
+    terms_file, terms = load_terms(args.terms)
+    me = Path(__file__).resolve()
+    hits: list[str] = []
+    binaries: list[str] = []
+    files = repo_files()
+    for f in files:
+        rel = f.relative_to(ROOT)
+        for label, rx in terms:
+            if rx.search(str(rel)):
+                hits.append(f"{rel}: file name matches private term {label}")
+        if f.suffix.lower() in BINARY_EXTS:
+            binaries.append(str(rel))
+            continue
+        if f.stat().st_size > TEXT_LIMIT:
+            binaries.append(f"{rel} (over {TEXT_LIMIT // 1_000_000} MB, not scanned)")
+            continue
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            binaries.append(str(rel))
+            continue
+        lock = f.name in LOCKFILES
+        own = f.resolve() == me
+        for n, line in enumerate(text.splitlines(), 1):
+            if not own:
+                found_generic = False
+                for label, rx in GENERIC:
+                    if lock and label == "code-host account link":
+                        continue
+                    for m in rx.finditer(line):
+                        hits.append(f"{rel}:{n}: {label}: {m.group(0)[:90]}")
+                        found_generic = True
+                if not lock and not found_generic:
+                    for m in URL_RE.finditer(line):
+                        host = m.group(1).lower().rstrip(".")
+                        if not allowed(host):
+                            hits.append(f"{rel}:{n}: link to check: {m.group(0)[:90]}")
+            for label, rx in terms:
+                if rx.search(line):
+                    hits.append(f"{rel}:{n}: private term {label}")
+    print(f"Checked {len(files)} files: {len(GENERIC)} generic checks, {len(terms)} private terms"
+          + (f" (from {terms_file})." if terms_file else "."))
+    if not terms:
+        print("No private-terms file found: list names, institutions and project names in a file outside the "
+              "repository and pass --terms (or set KAIROS_ANON_TERMS).")
+    if binaries:
+        print("Binary files to check by hand (metadata, faces, logos, names on screen):")
+        for b in binaries:
+            print(f"  {b}")
+    if hits:
+        print(f"\n{len(hits)} finding(s):")
+        for h in hits:
+            print(f"  {h}")
+        return 1
+    print("No findings.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,31 @@
+# Dependencies and builds
+node_modules/
+brain/dist-server/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Runtime data: reading index, recorded sessions, logs
+brain/data/
+data/
+logs/
+*.log
+
+# Your own readings and transcripts stay on your machine
+brain/Class Texts/*
+!brain/Class Texts/README.md
+brain/Class Transcripts/*
+!brain/Class Transcripts/README.md
+
+# Private word list for scripts/anon_check.py
+.anon-terms.txt
+
+.DS_Store

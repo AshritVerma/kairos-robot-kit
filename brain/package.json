@@ -1,0 +1,44 @@
+{
+  "name": "kairos-brain",
+  "version": "0.1.0",
+  "description": "Kairos brain: decides when an AI discussion participant should raise its hand, and what to say when called on",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch server/index.ts",
+    "build": "tsc -p tsconfig.server.json",
+    "start": "node dist-server/index.js",
+    "test:prompts": "npm run build && node test/run-all-prompts-tests.mjs",
+    "test:snapshot:update": "npm run build && node test/prompts-snapshot.test.mjs --update",
+    "seed:class-texts": "npx tsx server/scripts/buildClassTextsSeed.ts",
+    "seed:class-transcripts": "npx tsx server/scripts/buildClassTranscriptsSeed.ts",
+    "seed:moments": "npx tsx server/scripts/buildMomentsSeed.ts",
+    "eval:replay": "npx tsx server/scripts/evalReplay.ts",
+    "eval:compare": "npx tsx server/scripts/evalCompare.ts",
+    "test": "npm run build && node test/run-all-prompts-tests.mjs && node test/run-ws-tests.mjs",
+    "test:ws": "npm run build && node test/run-ws-tests.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
+    "@types/multer": "^2.1.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^2.1.1",
+    "openai": "^6.32.0",
+    "pdfjs-dist": "^4.10.38",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.5",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kairos-bridge"
+version = "0.1.0"
+description = "Put Kairos, an AI discussion participant, into any robot."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["websockets>=12", "requests>=2.31"]
+
+[project.optional-dependencies]
+laptop = ["sounddevice>=0.4"]
+test = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+kairos-bridge = "kairos_bridge.__main__:_cli"
+
+[tool.setuptools.packages.find]
+include = ["kairos_bridge*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
