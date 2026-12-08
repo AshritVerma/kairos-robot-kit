@@ -1,0 +1,112 @@
+/* Kairos browser body. Phone first; the same page works on a laptop. */
+:root {
+  color-scheme: dark;
+  --bg: #121519; --panel: #1c2128; --line: #2b323c; --text: #eef1f4; --muted: #98a2ad;
+  --listening: #5d6d7e; --thinking: #3f7ddb; --hand: #f2a51f; --speaking: #20b3a3; --rec: #e5484d;
+  --cue: var(--listening);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { padding: max(10px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); }
+main { max-width: 640px; margin: 0 auto; display: grid; gap: 14px; }
+[hidden] { display: none !important; }
+
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pill { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: var(--panel);
+  border: 1px solid var(--line); color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+.pill.ok { color: var(--text); }
+.pill.rec { color: #fff; background: var(--rec); border-color: var(--rec); }
+.pill.rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff;
+  animation: blink-dot 1.6s steps(2, start) infinite; }
+@keyframes blink-dot { to { visibility: hidden; } }
+.meter { width: 46px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter span { display: block; height: 100%; width: 0; background: var(--speaking); transition: width .1s linear; }
+#mic-pill.muted .meter span { background: var(--rec); }
+
+/* ── The face ─────────────────────────────────────────────────────────── */
+.stage { display: grid; justify-items: center; gap: 6px; }
+.face { position: relative; width: min(62vw, 38vh, 300px); aspect-ratio: 1; --cue: var(--listening); }
+.face svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.face.thinking { --cue: var(--thinking); }
+.face.hand { --cue: var(--hand); }
+.face.speaking { --cue: var(--speaking); }
+.face.idle { opacity: .55; }
+.ring { fill: none; stroke: var(--cue); stroke-width: 7; transition: stroke .25s; }
+.head { fill: #222932; stroke: #2f3742; stroke-width: 2; }
+.eye { fill: var(--text); transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; }
+@keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.12); } }
+.eyes { transition: transform .3s; }
+.mouth { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
+.mouth-open { fill: var(--text); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.dots { fill: var(--thinking); opacity: 0; transition: opacity .2s; }
+.head-group { transform-box: view-box; transform-origin: 100px 100px; }
+
+.face.listening:not(.idle) .head-group { animation: breathe 4.5s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.015); } }
+
+.face.thinking .eyes { transform: translate(6px, -7px); }
+.face.thinking .dots { opacity: 1; }
+.face.thinking .dots circle { animation: dot 1.2s ease-in-out infinite; }
+.face.thinking .dots circle:nth-child(2) { animation-delay: .2s; }
+.face.thinking .dots circle:nth-child(3) { animation-delay: .4s; }
+@keyframes dot { 50% { opacity: .25; } }
+
+.face.speaking .mouth { opacity: 0; }
+.face.speaking .mouth-open { opacity: 1; animation: talk .32s ease-in-out infinite alternate; }
+@keyframes talk { from { transform: scaleY(.35); } to { transform: scaleY(1.1); } }
+
+.hand-badge { position: absolute; right: -4%; top: -6%; font-size: min(15vw, 9vh, 70px); line-height: 1;
+  opacity: 0; transform: translateY(20%) rotate(-10deg); transition: opacity .25s, transform .25s; }
+.face.hand .hand-badge { opacity: 1; transform: translateY(0) rotate(0); animation: wave 2.4s ease-in-out infinite; }
+@keyframes wave { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(14deg); } 90% { transform: rotate(-8deg); } }
+.face.hand .ring { animation: glow 2s ease-in-out infinite; }
+@keyframes glow { 50% { stroke-width: 11; } }
+.face.remind .ring { animation: remind .4s ease-in-out 3; }
+@keyframes remind { 50% { stroke-width: 15; opacity: .6; } }
+
+/* The silent acknowledgment: a nod. */
+.face.nod .head-group { animation: nod .9s ease-in-out; }
+@keyframes nod { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(11px); }
+  50% { transform: translateY(-1px); } 75% { transform: translateY(8px); } }
+
+.cue-label { font-size: 22px; font-weight: 700; }
+.caption { margin: 0; min-height: 2.8em; text-align: center; font-size: 19px; max-width: 34em; }
+.caption.filler { color: var(--muted); }
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button { font: inherit; font-size: 18px; font-weight: 600; min-height: 60px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 8px 10px;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+button:active { transform: scale(.98); background: #252b34; }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { grid-column: 1 / -1; min-height: 80px; font-size: 22px; background: #2c3440; }
+button.primary.ready { background: var(--hand); border-color: var(--hand); color: #1a1406; }
+button.session { grid-column: 1 / -1; background: #1f3a33; border-color: #2c5c50; }
+button.session.running { background: var(--panel); border-color: var(--line); }
+button.on { background: #3a2326; border-color: var(--rec); }
+@media (min-width: 560px) {
+  .controls { grid-template-columns: repeat(4, 1fr); }
+  button.session { grid-column: span 4; }
+  button.primary { grid-column: span 4; }
+}
+
+.note { margin: 0; color: var(--muted); font-size: 14px; text-align: center; min-height: 1.2em; }
+.note.warn { color: #f5c26b; }
+
+.type-form { display: grid; grid-template-columns: 7em 1fr auto; gap: 8px; }
+.type-form input { font: inherit; min-height: 48px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); padding: 0 12px; min-width: 0; }
+.type-form button { min-height: 48px; font-size: 16px; }
+.type-form.off { opacity: .5; }
+
+.log h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 4px 0; text-transform: uppercase;
+  letter-spacing: .06em; }
+#transcript { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 40vh; overflow-y: auto;
+  font-size: 15px; }
+#transcript li { padding: 4px 8px; border-radius: 8px; background: var(--panel); }
+#transcript li .who { color: var(--muted); margin-right: 6px; }
+#transcript li.kairos { border-left: 3px solid var(--speaking); }
+#transcript li.event { background: none; color: var(--muted); font-style: italic; font-size: 13px; }
+footer { color: var(--muted); font-size: 12px; text-align: center; }

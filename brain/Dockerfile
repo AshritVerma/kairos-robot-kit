@@ -13,6 +13,9 @@ COPY tsconfig.json tsconfig.server.json ./
 COPY server ./server
 RUN npm run build
 
+# The browser body (docs/browser-body.md), served at /.
+COPY public ./public
+
 # Your readings (PDFs named "Author Year - Title.pdf") and any past-session notes.
 COPY ["Class Texts", "./Class Texts"]
 COPY ["Class Transcripts", "./Class Transcripts"]

@@ -1,0 +1,193 @@
+"""The browser body (brain/public/) in headless Chrome against a keyless brain.
+
+Chrome's fake microphone plays a 440 Hz tone; a tap between the page and the
+brain checks the frames the page sends (16 kHz, 16-bit mono, 100 ms) and the
+messages, and the brain's recorded run checks what arrived. speechSynthesis is
+stubbed to record what the page says.
+"""
+
+import asyncio
+
+import numpy as np
+import pytest
+
+from e2e_support import (FALLBACK_LINE, PORT_BASE, SPEECH_STUB, KeylessBrain, Tap, brain_unavailable,
+                         chrome_path, eventually, mp3_tone, write_tone_wav)
+
+playwright = pytest.importorskip("playwright.async_api")
+pytestmark = pytest.mark.skipif(bool(brain_unavailable()), reason=brain_unavailable() or "")
+
+NOTICE = "I'm keeping a transcript of this session, not audio."
+
+
+@pytest.fixture(scope="module")
+def brain(tmp_path_factory):
+    b = KeylessBrain(PORT_BASE + 1, tmp_path_factory.mktemp("brain")).start()
+    yield b
+    b.stop()
+
+
+@pytest.fixture
+async def chrome(tmp_path):
+    wav = write_tone_wav(tmp_path / "tone.wav")
+    async with playwright.async_playwright() as p:
+        try:
+            browser = await p.chromium.launch(executable_path=chrome_path(), args=[
+                "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                f"--use-file-for-fake-audio-capture={wav}", "--autoplay-policy=no-user-gesture-required"])
+        except Exception as e:  # noqa: BLE001
+            pytest.skip(f"can't start Chrome: {e}")
+        yield browser
+        await browser.close()
+
+
+async def page_with_stub(browser, errors):
+    page = await browser.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    await page.add_init_script(SPEECH_STUB)
+    return page
+
+
+async def body(page, expr):
+    return await page.evaluate(f"window.kairosBody.{expr}")
+
+
+async def test_browser_body_end_to_end(brain, chrome):
+    tap = await Tap(brain.ws_url).start(PORT_BASE + 2)
+    errors: list[str] = []
+    try:
+        page = await page_with_stub(chrome, errors)
+        await page.goto(f"{brain.url}/?ws={tap.url}&record=1&label=browser-e2e&nod=1&min_gap=45")
+        await page.click("#btn-session")
+        await page.wait_for_function("window.kairosBody.session === 'running'", timeout=10000)
+
+        # Start and condition, as the protocol says.
+        start = tap.sent("start")[0]
+        assert start["client"] == "browser" and start["sample_rate"] == 16000 and start["eval"] is True
+        cond = tap.sent("condition")[0]
+        assert cond["body"] == "browser" and cond["voice"] == "browser" and cond["body_description"]
+        assert cond["label"] == "browser-e2e" and cond["acknowledge"] is True and cond["min_gap_s"] == 45
+
+        # Recording: the badge shows and the notice is said once.
+        await page.wait_for_selector("#rec-badge:not([hidden])", timeout=5000)
+        await eventually(lambda: page.evaluate("window.__speech.includes(%r)" % NOTICE))
+
+        # The microphone: 100 ms frames of 16 kHz 16-bit PCM carrying the tone, silent while Kairos talks.
+        await eventually(lambda: len(tap.up_binary) >= 25, timeout=10)
+        assert {len(f) for f in tap.up_binary} == {3200}
+        pcm = np.frombuffer(b"".join(tap.up_binary), dtype="<i2").astype(np.float64)
+        frames = pcm.reshape(-1, 1600)
+        loud = frames[np.sqrt(np.mean(frames ** 2, axis=1)) > 300]
+        assert len(loud) >= 10, "the tone never came through"
+        spectrum = np.abs(np.fft.rfft(loud[-10:].ravel() * np.hanning(16000)))
+        assert abs(np.argmax(spectrum[1:]) + 1 - 440) <= 8  # 1 Hz bins over one second at 16 kHz
+        assert await body(page, "sent.silent") > 0  # zeros went out while the notice was said
+
+        # A typed line drives the brain's state; with nobody asking, no thinking cue.
+        await page.fill("#type-text", "Maya: I think trust needs time to build.")
+        await page.press("#type-text", "Enter")
+        await page.wait_for_selector("#transcript li:has-text('I think trust needs time to build.')", timeout=5000)
+        await eventually(lambda: page.evaluate(
+            "(() => { const s = kairosBody.history.filter(h => h[0] === 'state').map(h => h[1]);"
+            " const i = s.lastIndexOf('thinking'); return i >= 0 && s.slice(i).includes('listening'); })()"))
+        assert "thinking" not in [c for k, c in await body(page, "history") if k == "cue"]
+
+        # Calling on Kairos: thinking, then the fallback line on screen and through speechSynthesis.
+        await page.click("#btn-call")
+        await eventually(lambda: tap.sent("call_on"))
+        await page.wait_for_function(f"document.querySelector('#caption').textContent === {FALLBACK_LINE!r}",
+                                     timeout=15000)
+        await eventually(lambda: page.evaluate("window.__speech.includes(%r)" % FALLBACK_LINE))
+        await eventually(lambda: [p["state"] for p in tap.sent("playback")] == ["start", "end"])
+        line_id = next(m["line_id"] for m in tap.down_json if m.get("type") == "agent_utterance")
+        assert all(p["line_id"] == line_id and p["voice"] == "browser" for p in tap.sent("playback"))
+        await page.wait_for_function("window.kairosBody.cue === 'listening'")
+        cues = [c for k, c in await body(page, "history") if k == "cue"]
+        assert cues[-3:] == ["thinking", "speaking", "listening"]
+
+        # Muted: nothing goes out. Unmuted: it streams again.
+        await page.click("#btn-mute")
+        await asyncio.sleep(0.3)
+        n = len(tap.up_binary)
+        await asyncio.sleep(0.6)
+        assert len(tap.up_binary) == n
+        await page.click("#btn-mute")
+        await eventually(lambda: len(tap.up_binary) > n + 2)
+
+        # Ending the session closes the recorded run; the brain counted the audio it got.
+        await page.click("#btn-session")
+        await eventually(lambda: any(e["type"] == "_audio_in" for e in brain.eval_events()))
+        events = brain.eval_events()
+        audio = [e["msg"] for e in events if e["type"] == "_audio_in"]
+        assert sum(a["bytes"] for a in audio) > 30000 and {a["rate"] for a in audio} == {16000}
+        assert [e["msg"]["state"] for e in events if e["type"] == "playback"] == ["start", "end"]
+        assert any(e["type"] == "end_eval" for e in events)
+        assert "session start (client=browser, sr=16000" in brain.log()
+        assert errors == []
+    finally:
+        await tap.stop()
+
+
+async def test_browser_body_without_a_microphone(brain, chrome):
+    """No microphone (an insecure page on a phone, say): the page says why, and typing still works."""
+    errors: list[str] = []
+    page = await page_with_stub(chrome, errors)
+    await page.add_init_script("Object.defineProperty(navigator, 'mediaDevices', { get: () => undefined });")
+    await page.goto(f"{brain.url}/?voice=browser")
+    await page.click("#btn-session")
+    await page.wait_for_function("window.kairosBody.session === 'running'", timeout=10000)
+    await page.wait_for_function("document.querySelector('#note').textContent.includes('microphone')")
+    assert await body(page, "mic") is None
+    await page.fill("#type-text", "Leo: Is that the only reading of it?")
+    await page.press("#type-text", "Enter")
+    await page.wait_for_selector("#transcript li:has-text('Is that the only reading of it?')", timeout=5000)
+    await page.click("#btn-session")
+    assert errors == []
+
+
+async def test_browser_body_plays_kairos_voice_nods_and_shows_the_hand(brain, chrome, tmp_path):
+    """What a brain with a voice key and the newer events would send, injected between brain and page."""
+    mp3 = mp3_tone(tmp_path / "line.mp3")
+    if not mp3:
+        pytest.skip("ffmpeg can't make an MP3 here")
+    tap = await Tap(brain.ws_url).start(PORT_BASE + 2)
+    errors: list[str] = []
+    try:
+        page = await page_with_stub(chrome, errors)
+        await page.goto(f"{brain.url}/?ws={tap.url}")
+        await page.click("#btn-session")
+        await page.wait_for_function("window.kairosBody.session === 'running'", timeout=10000)
+
+        await tap.to_client({"type": "condition_ack", "settings": {"label": "B", "acknowledge": True}})
+        await page.wait_for_function("document.querySelector('footer').textContent.includes('label=B, acknowledge=on')")
+
+        await tap.to_client({"type": "acknowledge", "utterance_id": "u3", "reason": "a personal story"})
+        await page.wait_for_function("document.querySelector('#face').classList.contains('nod')")
+        await page.wait_for_selector("#transcript li.event:has-text('Kairos nods: a personal story')")
+        await tap.to_client({"type": "gate", "rule": "min_gap", "detail": {"since_last_s": 20}})
+        await page.wait_for_selector("#transcript li.event:has-text(\"the min_gap rule kept Kairos's hand down\")")
+
+        await tap.to_client({"type": "state", "state": "hand_raised"})
+        await tap.to_client({"type": "thread", "hook": "what counts as evidence", "angle": "challenge", "preview": ""})
+        await page.wait_for_function("window.kairosBody.cue === 'hand'")
+        assert await page.get_attribute("#btn-call", "class") == "primary ready"
+        assert "what counts as evidence" in await page.inner_text("#caption")
+        await tap.to_client({"type": "hand_raised_reminder", "count": 1, "total": 4})
+        await page.wait_for_function("document.querySelector('#face').classList.contains('remind')")
+
+        # Kairos's own voice: the line, then its MP3 in pieces.
+        await tap.to_client({"type": "state", "state": "speaking"})
+        await tap.to_client({"type": "agent_utterance", "text": "What would count as evidence here?", "line_id": 41})
+        await tap.to_client({"type": "speech_start"})
+        for i in range(0, len(mp3), 1024):
+            await tap.to_client(mp3[i:i + 1024])
+        await tap.to_client({"type": "speech_end"})
+        await eventually(lambda: [(p["state"], p["line_id"], p["voice"]) for p in tap.sent("playback")]
+                         == [("start", 41, "elevenlabs"), ("end", 41, "elevenlabs")], timeout=10)
+        assert tap.sent("condition")[-1]["voice"] == "elevenlabs"  # the page says whose voice it speaks in
+        assert "What would count as evidence here?" not in await page.evaluate("window.__speech")
+        assert await body(page, "hand") is False
+        await page.click("#btn-session")
+        assert errors == []
+    finally:
+        await tap.stop()

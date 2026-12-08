@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121519">
+<title>Kairos</title>
+<link rel="stylesheet" href="body.css">
+</head>
+<body>
+<main>
+  <header>
+    <span id="session-pill" class="pill">Not started</span>
+    <span id="rec-badge" class="pill rec" hidden>Recording transcript (no audio)</span>
+    <span id="mic-pill" class="pill" title="Microphone">
+      <span class="mic-label">Mic off</span>
+      <span class="meter"><span id="mic-level"></span></span>
+    </span>
+  </header>
+
+  <section class="stage">
+    <div id="face" class="face listening idle" role="img" aria-label="Kairos is listening">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="ring" cx="100" cy="100" r="93"></circle>
+        <g class="head-group">
+          <circle class="head" cx="100" cy="100" r="80"></circle>
+          <g class="eyes">
+            <ellipse class="eye" cx="72" cy="90" rx="9" ry="13"></ellipse>
+            <ellipse class="eye" cx="128" cy="90" rx="9" ry="13"></ellipse>
+          </g>
+          <path class="mouth" d="M72 134 Q100 150 128 134"></path>
+          <ellipse class="mouth-open" cx="100" cy="137" rx="17" ry="9"></ellipse>
+        </g>
+        <g class="dots">
+          <circle cx="160" cy="38" r="6"></circle>
+          <circle cx="176" cy="22" r="4.5"></circle>
+          <circle cx="188" cy="9" r="3"></circle>
+        </g>
+      </svg>
+      <span class="hand-badge" aria-hidden="true">&#9995;</span>
+    </div>
+    <div id="cue-label" class="cue-label" aria-live="polite">Press Start</div>
+    <p id="caption" class="caption"></p>
+  </section>
+
+  <section class="controls">
+    <button id="btn-session" class="session">Start session</button>
+    <button id="btn-call" class="primary" disabled>Call on Kairos</button>
+    <button id="btn-dismiss" disabled>Dismiss</button>
+    <button id="btn-repeat" disabled>Say again</button>
+    <button id="btn-stop" disabled>Stop talking</button>
+    <button id="btn-mute" disabled>Mute mic</button>
+  </section>
+
+  <p id="note" class="note" role="status"></p>
+
+  <form id="type-form" class="type-form" autocomplete="off">
+    <input id="type-speaker" class="speaker" placeholder="Who" value="Student" aria-label="Speaker">
+    <input id="type-text" class="text" placeholder="Type a line (Maya: I think...)" aria-label="Line to add">
+    <button id="type-send" type="submit" disabled>Add</button>
+  </form>
+
+  <section class="log">
+    <h2>Transcript</h2>
+    <ol id="transcript"></ol>
+  </section>
+
+  <footer id="footer"></footer>
+</main>
+<script src="body.js"></script>
+</body>
+</html>
