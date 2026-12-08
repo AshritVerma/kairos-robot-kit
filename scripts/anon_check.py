@@ -38,6 +38,7 @@ ALLOWED_HOSTS = {
     "127.0.0.1", "localhost", "example.com", "example.org",
     "api.anthropic.com", "api.openai.com", "api.elevenlabs.io", "api.assemblyai.com", "streaming.assemblyai.com",
     "registry.npmjs.org", "nodejs.org", "pypi.org", "www.w3.org", "json-schema.org",
+    "www.assemblyai.com",  # the speech-recognition vendor's public docs, cited in code comments
 }
 GENERIC = [
     ("e-mail address", re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.(?:edu|com|org|net|io|ai|dev|ac\.\w+|de|fr|uk|ch|se)\b", re.I)),
