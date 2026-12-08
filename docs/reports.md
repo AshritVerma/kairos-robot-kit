@@ -12,6 +12,10 @@ npm run report -- 2026-11-02_150000 --prices "my-fast-model=0.40/2.00"   # with 
 
 A run is recorded when a session starts with `"eval": true` (the bridge's `--record`) and lives in `data/eval-runs/<run>/` (`KAIROS_EVAL_DIR` moves it; see [privacy.md](privacy.md) for what it holds). The run can also be given as a folder path. `--html` writes one self-contained page; `--gap 60` counts contributions within 60 s of each other instead of 90.
 
+<img src="images/report.png" width="640" alt="A report: the settings, the summary, what the session used, and the timeline">
+
+This one is from the kit's own scripted test session. Its models are stand-ins that give canned replies, which is why Kairos says the same line twice and the whole thing lasts half a minute. It shows what a report looks like, not how Kairos behaves ([images/README.md](images/README.md)).
+
 ## What's in it
 
 **Settings**: the condition the session reported (its label, body, voice and the per-session settings such as silent nods, the minimum gap and the raise threshold), whether speech was recognized in the brain or on the client, the name the participant went by if not Kairos, the language models, and the code version.

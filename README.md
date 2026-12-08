@@ -51,6 +51,10 @@ Without API keys the brain passes on every line and answers with a fallback line
 
 Or skip Python and open `http://127.0.0.1:8787/` in a browser: the page is a body too, with a face that shows each cue ([docs/browser-body.md](docs/browser-body.md)).
 
+![The browser body's face in its four cues: listening with a grey ring, hand up with an amber ring and a raised hand, thinking with a blue ring, speaking with a teal ring](docs/images/face-cues.png)
+
+The lines in the picture are scripted, from the kit's invented scenes; [docs/images](docs/images/README.md) says how each picture was made.
+
 ## Tutorial
 
 ### 1. Give the brain its models and your readings
@@ -83,6 +87,8 @@ python -m kairos_bridge --body laptop --remote 8790 --record
 ```
 
 Put the laptop where Kairos would sit. `--remote 8790` prints a link for the facilitator's phone: a big **Call on Kairos** button that lights up when the hand is up, and what Kairos is doing ([docs/remote.md](docs/remote.md)). People can also call on it by name ("Kairos, go ahead"), or by the name your robot already has: set `KAIROS_NAME` ([docs/setup.md](docs/setup.md#calling-it-something-else)). `--record` keeps the transcript and Kairos's decisions (never audio) for a report, and Kairos says so to the room once.
+
+<img src="docs/images/remote.png" width="280" alt="The phone remote while Kairos's hand is up: a Recording transcript badge, Hand up with what it wants to raise, a lit Call on Kairos button, then Dismiss, Say again, Stop talking, Mute mic and End session">
 
 To keep speech on this computer, add `--asr whisper` (pip install -e "bridge[whisper]"): the bridge recognizes speech with Whisper and sends the brain only text ([docs/local-speech.md](docs/local-speech.md)). `--track-voices` labels anonymous voices (Voice 1, Voice 2, ...) so Kairos can tell who said what, and `--balance` lets it favour the quieter ones.
 

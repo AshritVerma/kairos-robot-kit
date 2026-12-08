@@ -9,6 +9,8 @@ python -m kairos_bridge --body jibo --host 192.168.1.42 --remote 8790
 
 Open the printed link on the phone (send it to yourself, or type it once and bookmark it).
 
+<img src="images/remote.png" width="300" alt="The remote on a phone while the hand is up: a Recording transcript badge, Hand up with what Kairos wants to raise, a lit Call on Kairos button, the other buttons, and the session's status">
+
 ## What it shows
 
 - What Kairos is doing, large and colored: Listening, Hand up (with what it wants to raise), Thinking, Speaking.

@@ -34,6 +34,8 @@ About $30–45 in all.
 
 Pins are the defaults in `firmware/esp32-kairos/config.h`; change them there.
 
+![Wiring: the ring's DIN through a 330 ohm resistor to GPIO 13; the servos' signals to GPIO 25, 26 and (optional) 27; the button between GPIO 32 and GND; the ring and servos powered from the 5 V supply, with a 1000 microfarad capacitor at the ring; the supply's minus joined to an ESP32 GND pin](images/diy-wiring.svg)
+
 | From | To |
 |---|---|
 | Ring DIN | 330 Ω resistor, then GPIO 13 |

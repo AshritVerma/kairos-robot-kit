@@ -2,6 +2,12 @@
 
 A phone's or a laptop's browser can be Kairos's body: no robot, no Python, nothing to install but the brain. The brain serves the page itself (`brain/public/`).
 
+![The face in its four cues: listening, hand up ("I have a thought"), thinking and speaking](images/face-cues.png)
+
+<img src="images/browser-body.png" width="300" alt="The whole page on a phone with the hand up: session and microphone at the top, the face, the buttons with Call on Kairos lit, the box for typing a line, and the transcript">
+
+The lines in these pictures are scripted, from the kit's invented scenes ([images/README.md](images/README.md)).
+
 ## Open it
 
 1. Run the brain (see the top-level README). With no API keys it still runs: it passes on everything and answers with a fallback line, which is enough to try the page.
