@@ -96,10 +96,24 @@ export function brainInternals(evalDir, runId, nonce, t0) {
   return { session: start.session, events, note: null };
 }
 
+/**
+ * A request to the brain's HTTP side, tried once more if the connection itself fails: a connection kept
+ * from an earlier brain on the same port is dead by now, and some Node versions only find out by using it.
+ * Both requests made this way can safely be sent twice.
+ */
+async function fetchBrain(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return fetch(url, init);
+  }
+}
+
 async function setCourseContext(wsUrl, text) {
   const u = new URL(wsUrl);
   const base = `${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}`;
-  const res = await fetch(`${base}/api/session/context`, {
+  const res = await fetchBrain(`${base}/api/session/context`, {
     method: 'POST',
     headers: brainHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ course_context: text }),
@@ -112,7 +126,7 @@ async function setCourseContext(wsUrl, text) {
 async function brainName(wsUrl) {
   try {
     const u = new URL(wsUrl);
-    const res = await fetch(`${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}/api/session`, { headers: brainHeaders() });
+    const res = await fetchBrain(`${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}/api/session`, { headers: brainHeaders() });
     const name = res.ok ? (await res.json()).name : null;
     return typeof name === 'string' && name.trim() ? name.trim() : null;
   } catch {

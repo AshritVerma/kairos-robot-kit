@@ -221,6 +221,26 @@ async def test_a_body_that_cannot_be_reached():
     assert "listening  it never connected" in report
 
 
+async def test_a_body_that_ends_the_program_mid_check_only_fails_that_step():
+    class Quits(Robot):  # the kit's adapters stop the bridge with SystemExit; here, wherever a step runs in a task
+        async def say(self, text, on_start=None):
+            raise SystemExit("Lost the connection to the robot.")
+
+        async def mic(self):
+            raise SystemExit("Its microphone needs the robot's SDK.")
+            yield b""  # pragma: no cover
+
+    body = Quits()
+    check, _ = quick(body, only=["say", "stop", "mic", "nod"])
+    await check.run()
+    got = statuses(check)
+    assert (got["say"], got["stop"], got["mic"], got["nod"], got["close"]) == ("failed", "failed", "failed", "ran", "ok")
+    assert check.steps["say"].detail == "say(): Lost the connection to the robot."
+    assert check.steps["stop"].detail == "say(): Lost the connection to the robot."
+    assert check.steps["mic"].detail == "mic(): Its microphone needs the robot's SDK."
+    assert body.events[-1] == "close"
+
+
 # ── What the check measures itself ──────────────────────────────────────
 
 

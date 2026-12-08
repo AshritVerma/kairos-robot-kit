@@ -114,6 +114,9 @@ export async function startFakeBrain(opts = {}) {
     || new URL(req.url, 'http://localhost').searchParams.get('token') === opts.token;
 
   const server = createServer((req, res) => {
+    // One request per connection: a client must not keep one open and try it again on the next stand-in
+    // started on this port, which is how some Node versions' fetch fails ("fetch failed").
+    res.setHeader('connection', 'close');
     if (req.url === '/api/health') {
       res.setHeader('content-type', 'application/json');
       res.end('{"ok":true}');

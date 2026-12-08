@@ -126,6 +126,19 @@ class Step:
     note: str = ""  # what the person said happened
 
 
+class _GaveUp(Exception):
+    """A body ended the program: the kit's adapters raise SystemExit with a sentence saying why."""
+
+
+async def _no_exit(awaitable):
+    """`awaitable`, with a SystemExit from the body turned into an ordinary error. Inside a task
+    (where older Pythons run anything given a time limit) a SystemExit would end the whole check."""
+    try:
+        return await awaitable
+    except SystemExit as e:
+        raise _GaveUp(str(e) or "the body gave up") from None
+
+
 class _Listener:
     """Stands in for the Bridge a body is attached to: notes when the body's own controls are used."""
 
@@ -285,12 +298,12 @@ class Check:
         """One call on the body. False, with the step marked failed, if it raised or never answered."""
         limit = timeout or self.timeout_s
         try:
-            await asyncio.wait_for(awaitable, limit)
+            await asyncio.wait_for(_no_exit(awaitable), limit)
             return True
         except asyncio.TimeoutError:
             problem = f"no answer within {limit:.0f} s"
-        except SystemExit as e:  # the adapters stop the bridge this way, with a sentence saying why
-            problem = str(e) or "the body gave up"
+        except _GaveUp as e:  # the adapters stop the bridge this way, with a sentence saying why
+            problem = str(e)
         except Exception as e:  # noqa: BLE001 - whatever the robot's API raised is the finding
             problem = f"{type(e).__name__}: {e}"
         step.status, step.detail = "failed", f"{what}: {problem}"
@@ -400,7 +413,7 @@ class Check:
 
         async def action(step: Step):
             started: list[float] = []
-            talking = asyncio.ensure_future(self.body.say(LONG_LINE, started.append))
+            talking = asyncio.ensure_future(_no_exit(self.body.say(LONG_LINE, started.append)))
             done, _ = await asyncio.wait({talking}, timeout=self.stop_after_s)
             if done:
                 if talking.exception() is not None:
@@ -526,7 +539,7 @@ class Check:
         try:
             while time.monotonic() - t0 < wanted:
                 left = max(0.05, wanted - (time.monotonic() - t0)) if chunks else max(MIC_FIRST_S, wanted)
-                chunks.append(await asyncio.wait_for(stream.__anext__(), left))
+                chunks.append(await asyncio.wait_for(_no_exit(stream.__anext__()), left))
         except asyncio.TimeoutError:
             if not chunks:
                 problem = f"no audio arrived in {max(MIC_FIRST_S, wanted):g} s"
@@ -537,8 +550,8 @@ class Check:
             step.status = "absent"
             step.detail = scrub(str(e)) or "no microphone of its own: the bridge listens through this computer's"
             return
-        except SystemExit as e:
-            problem = str(e) or "the body gave up"
+        except _GaveUp as e:
+            problem = str(e)
         except Exception as e:  # noqa: BLE001 - whatever the robot's API raised is the finding
             problem = f"{type(e).__name__}: {e}"
         finally:
