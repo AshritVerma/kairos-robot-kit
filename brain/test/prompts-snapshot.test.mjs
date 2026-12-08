@@ -40,6 +40,14 @@ import {
   LEGACY_CONTRIBUTION_CHECK_SYSTEM,
   LEGACY_CONTRIBUTION_STREAM_SYSTEM,
 } from '../dist-server/legacyPrompts.js';
+// The prompts as per-session condition settings change them (docs/conditions.md).
+import {
+  buildSensemakingSystem,
+  buildDraftingSystem,
+  buildDirectQuestionSystem,
+  heldThreadNote,
+  COURSE_CONTEXT_DEFAULT,
+} from '../dist-server/prompts.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -129,6 +137,33 @@ const sections = [
       readings_text: FIXTURE_READINGS,
       rag_context: FIXTURE_RAG,
     }),
+  },
+  {
+    name: 'buildSensemakingSystem(friction_moves, disclosure_policy "nonverbal" (with the nod), timing_gate with min_gap_s 120)',
+    body: buildSensemakingSystem(COURSE_CONTEXT_DEFAULT, { frictionMoves: true, acknowledge: true, disclosurePolicy: true, minGapS: 120 }),
+  },
+  {
+    name: 'sensemakingUser(... speaker balance, a held-back raise)',
+    body: sensemakingUser({
+      recent_transcript: '[1] Voice 1: I think chatbots are making people lonelier.\n[2] Voice 2: Lonelier than what, though?',
+      current_thread_description: heldThreadNote({ hook: 'chatbots replacing friends', angle: 'challenge', at: 1_000_000 }, 1_030_000),
+      recent_kairos_contributions: '',
+      readings_text: FIXTURE_READINGS,
+      rag_context: FIXTURE_RAG,
+      speaker_balance: 'Speaker balance by anonymous voice, turns/words in the last 5 minutes (whole session in parentheses): Voice 1 6/180 (9/260), Voice 2 1/5 (2/14), Voice 3 0/0 (1/9). Prefer moves that open the floor to the voices that have spoken least, without naming or singling out anyone.',
+    }),
+  },
+  {
+    name: 'buildDraftingSystem(angle "counter", friction_moves)',
+    body: buildDraftingSystem(COURSE_CONTEXT_DEFAULT, 'counter', { frictionMoves: true }),
+  },
+  {
+    name: 'buildDraftingSystem(angle "invite" after a disclosure, language "es")',
+    body: buildDraftingSystem(COURSE_CONTEXT_DEFAULT, 'invite', { language: 'es' }),
+  },
+  {
+    name: 'buildDirectQuestionSystem(language "es")',
+    body: buildDirectQuestionSystem(COURSE_CONTEXT_DEFAULT, { body: null, voice: null, recording: false, language: 'es' }),
   },
   { name: 'LEGACY_CONTRIBUTION_CHECK_SYSTEM', body: LEGACY_CONTRIBUTION_CHECK_SYSTEM },
   { name: 'LEGACY_CONTRIBUTION_STREAM_SYSTEM', body: LEGACY_CONTRIBUTION_STREAM_SYSTEM },

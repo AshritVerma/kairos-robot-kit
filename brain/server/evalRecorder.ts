@@ -5,7 +5,8 @@
  *
  * A run is a folder under data/eval-runs/ (KAIROS_EVAL_DIR moves it) holding:
  *   - meta.json: the run id, start and end times, its sessions, the conditions
- *     they reported, the settings at the start and the git commit.
+ *     they reported (with their condition settings), the settings at the start
+ *     (with `condition`, the condition settings in force) and the git commit.
  *   - events.jsonl: one line per event, {t, run, session, dir, type, msg}.
  *     `in` and `out` are the JSON messages a session received and sent. Audio
  *     is never stored, only its byte count every 10 s. `internal` lines are
@@ -41,7 +42,15 @@ export interface RunMeta {
   commit: string | null;
   settings: Record<string, unknown>;
   sessions: { session: string; client: string; started_at: string; ended_at: string | null }[];
-  conditions: { at: string; session: string; body: string | null; jibo: string | null; voice: string | null }[];
+  /** Each `condition` a session reported, with the condition settings in force after it (docs/conditions.md). */
+  conditions: {
+    at: string;
+    session: string;
+    body: string | null;
+    jibo: string | null;
+    voice: string | null;
+    settings?: Record<string, unknown>;
+  }[];
 }
 
 export interface RunEvent {
@@ -237,9 +246,17 @@ export class SessionRecorder {
     if (this.on) this.run!.append(this.session, 'internal', type, data);
   }
 
-  condition(c: { body: string | null; jibo: string | null; voice: string | null }): void {
+  /** Keep a condition the session reported. Its settings also become `settings.condition`, the condition
+   *  settings in force, which is what `eval:compare` lists when two runs differ. */
+  condition(c: {
+    body: string | null;
+    jibo: string | null;
+    voice: string | null;
+    settings?: Record<string, unknown>;
+  }): void {
     if (!this.on) return;
     this.run!.meta.conditions.push({ at: new Date().toISOString(), session: this.session, ...c });
+    if (c.settings) this.run!.meta.settings.condition = c.settings;
     this.run!.saveMeta();
   }
 

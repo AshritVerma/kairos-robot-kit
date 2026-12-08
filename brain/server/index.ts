@@ -11,7 +11,7 @@ import { CLASS_TRANSCRIPTS_SEED_PATH, ingestDocument, ingestPdf, isRagAvailable,
 import { ensureClassTextsIngested } from './classTexts.js';
 import { ensureClassTranscriptsIngested } from './classTranscripts.js';
 import { loadMomentsFromSeed, momentIndexStats } from './momentIndex.js';
-import { attachWsAudio } from './wsAudio.js';
+import { attachWsAudio, liveSessionOverview } from './wsAudio.js';
 import { generateFillerAudio } from './speaking.js';
 import { FAST_MODEL, GENERAL_MODEL, SPEECH_MODEL, replyOptions } from './models.js';
 import {
@@ -781,19 +781,26 @@ app.get('/api/rag/sources', (_req: Request, res: Response) => {
   });
 });
 
-// Session lifecycle stubs. The real session model lands in Stage 4 with the
-// WebSocket. For now keep these so /api/session and /api/reset don't 404.
+// Session lifecycle. GET /api/session describes the newest open WebSocket session
+// (with its condition settings and speaker balance, docs/conditions.md) and lists
+// every open one; with none open it answers as before, with the server's default
+// condition settings.
 let _sessionStartedAt = Date.now();
 
 app.get('/api/session', (_req: Request, res: Response) => {
+  const { sessions, defaults } = liveSessionOverview();
+  const current = sessions.at(-1);
   res.json({
-    session_id: `session_${Math.floor(_sessionStartedAt / 1000)}`,
-    state: 'idle',
-    elapsed_minutes: Math.round(((Date.now() - _sessionStartedAt) / 60000) * 10) / 10,
-    has_thread: false,
-    has_draft: false,
-    muted: false,
-    utterance_count: 0,
+    session_id: current?.session_id ?? `session_${Math.floor(_sessionStartedAt / 1000)}`,
+    state: current?.state ?? 'idle',
+    elapsed_minutes: current?.elapsed_minutes ?? Math.round(((Date.now() - _sessionStartedAt) / 60000) * 10) / 10,
+    has_thread: current?.has_thread ?? false,
+    has_draft: current?.has_draft ?? false,
+    muted: current?.muted ?? false,
+    utterance_count: current?.utterance_count ?? 0,
+    settings: current?.settings ?? defaults,
+    balance: current?.balance ?? null,
+    sessions,
   });
 });
 

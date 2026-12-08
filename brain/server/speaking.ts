@@ -10,10 +10,16 @@
 
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { baseLanguage, canonicalLanguage, fillerTranslations, isEnglish } from './language.js';
 
 export const FILLER_DELAY_MS = 1000;
 export const FILLER_AUDIO_VERSION = 'v2_short';
 export const FILLER_LINES = ["Let's see.", 'Good question.', 'Hmm.'];
+
+/** The filler lines for a session's language (language.ts has the translations); null if it has none. */
+export function fillerLinesFor(language?: string | null): string[] | null {
+  return isEnglish(language) ? FILLER_LINES : fillerTranslations(language);
+}
 
 const STATIC_DIR = path.resolve(process.cwd(), 'static');
 const ELEVENLABS_MODEL = process.env.ELEVENLABS_MODEL_ID ?? 'eleven_turbo_v2_5';
@@ -26,8 +32,9 @@ function nextFillerIndex(): number {
   return idx;
 }
 
-function fillerPath(idx: number): string {
-  return path.join(STATIC_DIR, `filler_audio_${FILLER_AUDIO_VERSION}_${idx}.mp3`);
+function fillerPath(idx: number, language?: string | null): string {
+  if (isEnglish(language)) return path.join(STATIC_DIR, `filler_audio_${FILLER_AUDIO_VERSION}_${idx}.mp3`);
+  return path.join(STATIC_DIR, `filler_audio_${FILLER_AUDIO_VERSION}_${baseLanguage(language!)}_${idx}.mp3`);
 }
 
 const VOICE_SETTINGS = {
@@ -133,12 +140,17 @@ export async function speak(
 /**
  * Play a pre-generated filler clip with a 1s delay so cold-call responses
  * don't feel abrupt. Returns once the filler finishes playing. Silently
- * skips if the file is missing.
+ * skips if the file is missing, or the session's language has no fillers.
+ * Fillers in a language other than English are made the first time it needs them.
  */
-export async function playFiller(sink: SpeakSink): Promise<void> {
+export async function playFiller(sink: SpeakSink, language?: string | null): Promise<void> {
+  const lines = fillerLinesFor(language);
+  if (!lines) return;
+  const delay = new Promise((r) => setTimeout(r, FILLER_DELAY_MS));
   const idx = nextFillerIndex();
-  const text = FILLER_LINES[idx];
-  const filePath = fillerPath(idx);
+  const text = lines[idx];
+  const filePath = fillerPath(idx, language);
+  if (!isEnglish(language)) await makeFiller(text, filePath);
   let bytes: Buffer;
   try {
     const s = await stat(filePath);
@@ -151,7 +163,7 @@ export async function playFiller(sink: SpeakSink): Promise<void> {
     console.warn(`[Speaking] filler audio not found at ${filePath}, skipping`);
     return;
   }
-  await new Promise((r) => setTimeout(r, FILLER_DELAY_MS));
+  await delay;
   // Tag filler utterances so consumers (and tests) can distinguish them
   // from the real contribution that follows. Filler never carries
   // trigger/quote attribution.
@@ -164,62 +176,71 @@ export async function playFiller(sink: SpeakSink): Promise<void> {
   sink.sendJson({ type: 'speech_end' });
 }
 
+async function fillerExists(filePath: string): Promise<boolean> {
+  try {
+    return (await stat(filePath)).size > 100;
+  } catch {
+    return false;
+  }
+}
+
+/** Make one filler clip with ElevenLabs unless it's there already. Without a key it does nothing. */
+async function makeFiller(text: string, filePath: string): Promise<void> {
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey || (await fillerExists(filePath))) return;
+  try {
+    await mkdir(STATIC_DIR, { recursive: true });
+    const response = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(ELEVENLABS_DEFAULT_VOICE)}/stream?output_format=mp3_44100_128`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          accept: 'audio/mpeg',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: ELEVENLABS_MODEL,
+          voice_settings: VOICE_SETTINGS,
+        }),
+      },
+    );
+    if (!response.ok || !response.body) {
+      console.warn(`[Speaking] failed to generate filler "${text}": ${response.status}`);
+      return;
+    }
+    const buf = Buffer.from(await response.arrayBuffer());
+    await writeFile(filePath, buf);
+    console.log(`[Speaking] saved filler "${text}" -> ${filePath} (${buf.length} bytes)`);
+  } catch (err) {
+    console.warn(`[Speaking] error generating filler "${text}":`, err);
+  }
+}
+
 /**
- * Generate any missing filler MP3 files on startup. Idempotent. If
- * ElevenLabs key is missing we just log and continue — `playFiller`
+ * Generate any missing filler MP3 files on startup: the English ones, and
+ * KAIROS_LANGUAGE's if Kairos speaks another language by default. Idempotent.
+ * If ElevenLabs key is missing we just log and continue — `playFiller`
  * gracefully no-ops on missing files.
  */
 export async function generateFillerAudio(): Promise<void> {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  if (!apiKey) {
+  if (!process.env.ELEVENLABS_API_KEY) {
     console.log('[Speaking] ELEVENLABS_API_KEY missing — skipping filler audio generation');
     return;
   }
-  await mkdir(STATIC_DIR, { recursive: true });
-
-  const missing: number[] = [];
-  for (let i = 0; i < FILLER_LINES.length; i += 1) {
-    try {
-      const s = await stat(fillerPath(i));
-      if (s.size <= 100) missing.push(i);
-    } catch {
-      missing.push(i);
+  const defaultLanguage = canonicalLanguage(process.env.KAIROS_LANGUAGE);
+  for (const language of [null, ...(isEnglish(defaultLanguage) ? [] : [defaultLanguage])]) {
+    const lines = fillerLinesFor(language) ?? [];
+    const missing: number[] = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!(await fillerExists(fillerPath(i, language)))) missing.push(i);
     }
-  }
-  if (missing.length === 0) {
-    console.log('[Speaking] filler audio variants already exist');
-    return;
-  }
-
-  console.log(`[Speaking] generating ${missing.length} filler variant(s)…`);
-  for (const idx of missing) {
-    const text = FILLER_LINES[idx];
-    try {
-      const response = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(ELEVENLABS_DEFAULT_VOICE)}/stream?output_format=mp3_44100_128`,
-        {
-          method: 'POST',
-          headers: {
-            'xi-api-key': apiKey,
-            accept: 'audio/mpeg',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            text,
-            model_id: ELEVENLABS_MODEL,
-            voice_settings: VOICE_SETTINGS,
-          }),
-        },
-      );
-      if (!response.ok || !response.body) {
-        console.warn(`[Speaking] failed to generate filler ${idx}: ${response.status}`);
-        continue;
-      }
-      const buf = Buffer.from(await response.arrayBuffer());
-      await writeFile(fillerPath(idx), buf);
-      console.log(`[Speaking] saved filler ${idx} -> ${fillerPath(idx)} (${buf.length} bytes)`);
-    } catch (err) {
-      console.warn(`[Speaking] error generating filler ${idx}:`, err);
+    if (lines.length && missing.length === 0) {
+      console.log(`[Speaking] filler audio variants already exist${language ? ` (${language})` : ''}`);
+      continue;
     }
+    if (missing.length) console.log(`[Speaking] generating ${missing.length} filler variant(s)${language ? ` (${language})` : ''}…`);
+    for (const idx of missing) await makeFiller(lines[idx], fillerPath(idx, language));
   }
 }

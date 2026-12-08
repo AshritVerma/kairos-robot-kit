@@ -7,6 +7,9 @@
  * WebSocket per session. Multi-client broadcast is not modelled here yet.
  */
 
+import { SpeakerBalance } from './balance.js';
+import { effectiveSettings, type ConditionRequest, type ConditionSettings } from './conditions.js';
+
 export type KairosState =
   | 'idle'
   | 'listening'
@@ -69,7 +72,8 @@ export interface Thread {
 }
 
 export interface SenseMakingResult {
-  action: 'pass' | 'raise' | 'update' | 'replace';
+  /** "acknowledge" is a silent nod, offered only when the session's `acknowledge` setting is on. */
+  action: 'pass' | 'raise' | 'update' | 'replace' | 'acknowledge';
   hook: string;
   angle: ThreadAngle;
   sourcePassage: string;
@@ -85,6 +89,19 @@ export interface SenseMakingResult {
   gatedFrom?: 'raise' | 'update' | 'replace';
   /** The threshold a raise / update / replace was gated against. */
   threshold?: number;
+  /** Disclosure policy only: the model's judgment that its trigger lines are a personal disclosure
+   *  (sense-making's "disclosure" field; docs/conditions.md). */
+  disclosure?: boolean;
+}
+
+/** A raise the timing gate held back (docs/conditions.md). Sense-making is told about it, so it can
+ *  raise the thought again once the gate opens, if the thought still fits. */
+export interface HeldRaise {
+  hook: string;
+  angle: string;
+  rule: 'min_gap' | 'floor';
+  /** ms since the epoch. */
+  at: number;
 }
 
 /** A verbatim quote the drafter wants to surface in the contribution.
@@ -179,8 +196,20 @@ export class SessionState {
    *  client's `condition` message, plus an optional one-sentence description
    *  of the body that the robot sends about itself. */
   condition: { body: string | null; voice: string | null; bodyDescription?: string | null } = { body: null, voice: null, bodyDescription: null };
+  /** The per-session condition settings the client asked for (docs/conditions.md); `settings` has
+   *  the values in force. Like the speaker label, they survive `reset()`. */
+  conditionRequest: ConditionRequest = {};
+  /** Who has spoken how much, by anonymous speaker label. */
+  readonly balance = new SpeakerBalance();
+  /** A raise the timing gate held back, until a hand goes up or Kairos speaks. */
+  heldRaise: HeldRaise | null = null;
   /** Monotonic id counter for Utterance.id. Reset on `reset()`. */
   private utteranceCounter = 0;
+
+  /** The condition settings in force: what the client asked for, else the server's KAIROS_* defaults. */
+  get settings(): ConditionSettings {
+    return effectiveSettings(this.conditionRequest);
+  }
 
   /** Mint the next session-scoped utterance id. */
   nextUtteranceId(): string {
@@ -197,6 +226,7 @@ export class SessionState {
 
   appendUtterance(u: Utterance): void {
     this.utterances.push(u);
+    this.balance.add(u, this.startedAt + u.endMs);
     if (this.utterances.length > MAX_UTTERANCES) {
       this.utterances.splice(0, this.utterances.length - MAX_UTTERANCES);
     }
@@ -303,6 +333,8 @@ export class SessionState {
     this.drift = { raiseThreshold: null, reasons: [], auditCount: 0 };
     this.contributionLog = [];
     this.utteranceCounter = 0;
+    this.balance.reset();
+    this.heldRaise = null;
     // Speaker label survives reset on purpose: a single classroom session
     // may want to keep the same default ("Student") across resets without
     // re-clicking the pill. Reset here only if you want a fresh default.

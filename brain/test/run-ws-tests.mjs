@@ -40,6 +40,8 @@ const tests = [
   ['transcript utterances', 'ws-utterance-test.mjs'],
   ['sense-making settles', 'ws-sensemaking-test.mjs'],
   ['call-on answers', 'ws-callon-test.mjs'],
+  ['condition settings, nods, gates, balance, language', 'ws-conditions-test.mjs'],
+  ['conditions from the environment, ASR language, recorded runs (own brain on PORT+1)', 'ws-conditions-env-test.mjs'],
   ['speaking without a voice', 'ws-speaking-test.mjs'],
   ['wake word', 'ws-wake-word-test.mjs'],
   ['quote verification', 'quotes-test.mjs'],

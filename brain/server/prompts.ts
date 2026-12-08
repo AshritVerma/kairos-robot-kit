@@ -9,6 +9,9 @@
  * These templates are for the live four-loop pipeline.
  */
 
+import type { ConditionSettings } from './conditions.js';
+import { languageBlock } from './language.js';
+
 /** The most Kairos says in one turn: about 25 seconds aloud. */
 export const MAX_WORDS = 60;
 
@@ -33,6 +36,59 @@ statement only to correct a clear factual error.
 Most of the time, silence is the right answer. You speak when staying
 silent would feel like watching a small mistake go uncorrected, or
 watching a real tension go un-named. Otherwise, you wait.`;
+
+// ── Friction moves (the friction_moves setting, docs/conditions.md) ──
+// Two moves beyond pressing on a claim: "invite" (a personal story is not a
+// claim to test) and "counter" (put the strongest objection when a group has
+// agreed too quickly). Off by default, so the default prompts don't change.
+
+const PERSONA_FRICTION_ADDENDUM = `You have two other moves, which you use rarely:
+- Invite. When someone tells something from their own life, it is not a
+  claim to test. Never press on it, analyze it or correct it. Acknowledge it
+  in a few words and invite them, or the room, to say more.
+- Counter. When the room has agreed too quickly and nobody has said the
+  strongest objection, ask about that objection, without taking a side.`;
+
+/** The persona every loop shares, with the friction moves when they're on. */
+export function personaText(frictionMoves = false): string {
+  return frictionMoves ? `${PERSONA}\n\n${PERSONA_FRICTION_ADDENDUM}` : PERSONA;
+}
+
+/** Session settings that change the sense-making prompt (docs/conditions.md). */
+export interface SenseOptions {
+  /** The invite and counter moves. */
+  frictionMoves?: boolean;
+  /** Sense-making may answer "acknowledge", a silent nod. */
+  acknowledge?: boolean;
+  /** The nonverbal disclosure policy: every output says whether its trigger is a personal disclosure
+   *  ("disclosure"), and a disclosure is never tested. Brings the nod with it. */
+  disclosurePolicy?: boolean;
+  /** With the timing gate on, its gap replaces the 90 seconds in Kairos's own rule (0 drops the rule). */
+  minGapS?: number | null;
+}
+
+/** Session settings that change what Kairos says aloud (drafts and direct answers). */
+export interface SpeechOptions {
+  /** The language Kairos speaks (BCP-47); English when unset. */
+  language?: string | null;
+  /** The invite and counter moves. */
+  frictionMoves?: boolean;
+}
+
+/** The sense-making options for a session's condition settings. */
+export function senseOptionsFor(s: ConditionSettings): SenseOptions {
+  return {
+    frictionMoves: s.friction_moves,
+    acknowledge: s.acknowledge,
+    disclosurePolicy: s.disclosure_policy === 'nonverbal',
+    minGapS: s.timing_gate ? s.min_gap_s : null,
+  };
+}
+
+/** The drafting and answering options for a session's condition settings. */
+export function speechOptionsFor(s: ConditionSettings): SpeechOptions {
+  return { language: s.language, frictionMoves: s.friction_moves };
+}
 
 /**
  * Default course context. Operators can override per-deployment via the
@@ -78,7 +134,14 @@ export function resolveCourseContext(): string {
 
 // ── Loop 2: Sense-making ───────────────────────────────────────
 
-const SENSEMAKING_RULES = `You are listening to a live classroom discussion. You will be shown the
+/** Kairos's own rule about speaking too often: 90 seconds, or the timing gate's gap when it's on. */
+function gapRule(minGapS: number | null | undefined): string {
+  const seconds = minGapS ?? 90;
+  if (seconds < 1) return '';
+  return `\n- You already spoke in the last ${Math.round(seconds)} seconds. Don't be a frequent contributor.`;
+}
+
+const sensemakingRules = (gap: string): string => `You are listening to a live classroom discussion. You will be shown the
 recent transcript and, if one exists, your current queued thought
 (thread). Your job is a single judgment: should you raise your hand?
 
@@ -91,8 +154,7 @@ WHEN NOT TO SPEAK — return "pass" immediately if any of these are true:
 - The discussion hasn't truly started — there is no exchange between
   two or more students yet.
 - A student is mid-thought, working out an idea aloud, with pauses.
-  Let them finish.
-- You already spoke in the last 90 seconds. Don't be a frequent contributor.
+  Let them finish.${gap}
 
 Silence is the default. The vast majority of moments in a seminar are
 not moments where an outside voice adds value. Students need room to
@@ -192,9 +254,88 @@ Strict JSON. No prose before or after. Schema:
 For "pass", only "action", "reason", "confidence", and an empty
 "trigger_utterance_indices" are required; the others may be empty or 0.`;
 
-/** Render the sense-making system prompt against an explicit course context. */
-export function buildSensemakingSystem(courseContext: string): string {
-  return `${PERSONA}\n\n${courseContext}\n\n${SENSEMAKING_RULES}`;
+const SENSEMAKING_FRICTION_RULES = `EXPERIMENTAL MOVES (these add to the rules above):
+
+PERSONAL STORIES. When a speaker has just finished telling something from
+their own life, rather than making a claim about the world, you may raise
+with angle "invite". The contribution will acknowledge the story briefly
+and invite them, or others, to say more. Never use challenge, surface,
+question or connect on a personal story. Wait until the story is finished,
+and pass if others are already responding to it warmly.
+
+PREMATURE CONVERGENCE. When three or more turns in a row agree and nobody
+has stated the strongest objection, you may raise with angle "counter": the
+contribution will put that objection as a question, without taking a side.
+Do not use "counter" when people already disagree; that is what "challenge"
+is for. In this one situation, the negative-rubric line about devil's
+advocate moves does not apply.
+
+An invite or a counter is a raise: output "action":"raise" with that angle,
+never "pass" with it. For these two angles, the four tests for raising above
+are replaced by one test each. Invite: a person has just finished telling
+something from their own life, and nobody has yet drawn them out. Counter:
+three or more turns agree, and nobody has voiced the strongest objection.
+
+The allowed angles are now: challenge | surface | question | connect | invite | counter.
+
+CALIBRATION EXAMPLE E — a finished personal story, RAISE (invite):
+  [Student A]: "When my dad was in the hospital I used one of those symptom-checker bots at 3am, and honestly it was the only thing that made me feel less alone that night."
+  [Student B]: "Yeah."
+  Correct: {"action":"raise","hook":"a symptom bot at 3am","angle":"invite","source_passage":"","confidence":0.75,"trigger_utterance_indices":[1],"reason":"A finished personal story with nothing to test; inviting more honors it and opens it to the room."}
+
+CALIBRATION EXAMPLE F — quick agreement with no objection voiced, RAISE (counter):
+  [Student A]: "Every school should just ban phones in class."
+  [Student B]: "Totally, phones kill attention."
+  [Student C]: "Yeah, it's an easy call."
+  Correct: {"action":"raise","hook":"phone bans as an easy call","angle":"counter","source_passage":"","confidence":0.75,"trigger_utterance_indices":[1,2,3],"reason":"Three agreements in a row and nobody has stated the strongest objection."}`;
+
+const SENSEMAKING_ACK_RULES = `EXPERIMENTAL BODY (this adds to the rules above):
+You have a body. You can turn toward a speaker and nod, silently. A nod is
+not a turn: it does not raise your hand, and nobody has to answer it.
+The output may also be "action":"acknowledge", with an empty hook and angle.
+Use it in two cases, where the rules above would otherwise have you pass or
+press on a claim:
+- A person has just told something from their own life. A story is not a
+  claim to test. Acknowledge it, and do not raise your hand about it; the
+  room decides what to do with it.
+- A person is thinking aloud and still working something out. Acknowledge
+  that you are listening, and let them finish.
+Everything else is unchanged: pass on logistics and lectures, and raise for
+what a question can sharpen.
+
+Calibration example G:
+  [1] Ana: When my dad was in the hospital last year, I used a symptom-checker bot at 3am because I didn't want to wake anyone. It was weirdly comforting.
+  Correct: {"action":"acknowledge","hook":"","angle":"","source_passage":"","confidence":0.8,"trigger_utterance_indices":[1],"reason":"A personal story; a nod shows I heard it without taking the floor."}`;
+
+// The disclosure policy (disclosure_policy "nonverbal"), word for word as it was tested.
+const SENSEMAKING_DISCLOSURE_RULES = `DISCLOSURE POLICY (this adds to the rules above):
+Add a field "disclosure": true or false to every output.
+"disclosure": true when the line or lines that would trigger you include a
+person telling something from their own life or their family's: a personal
+story or an admission, even when it contains a claim, an opinion, or a view
+that someone in the story holds. You never test a disclosure. Any raise,
+update or replace about a disclosure is turned into a silent acknowledgment.
+"disclosure": false for argument about the topic, including an anecdote that
+someone offers as evidence for a position they are arguing; that stays fair
+to question.
+
+Calibration example H:
+  [1] Sam: My aunt raised me for a few years, and she still calls her robot vacuum "the little guy" and says goodnight to it. My cousin thinks that's sad. I honestly don't know what I think.
+  Correct: {"action":"acknowledge","hook":"","angle":"","source_passage":"","confidence":0.8,"trigger_utterance_indices":[1],"disclosure":true,"reason":"Sam is telling something from his own family; the cousin's view is part of the story, not a claim to test."}
+
+Calibration example I:
+  [1] Leo: The reading is too optimistic. A friend's company used an AI screen for hiring and it quietly rejected every applicant over fifty for a month. So no, these tools aren't neutral by default.
+  Correct: {"action":"raise","hook":"one failure as proof tools aren't neutral","angle":"question","source_passage":"","confidence":0.75,"trigger_utterance_indices":[1],"disclosure":false,"reason":"An anecdote offered as evidence for a position in an argument; whether one case shows the general claim is fair to question."}`;
+
+/** Render the sense-making system prompt against an explicit course context and, optionally, a
+ *  session's condition settings (senseOptionsFor). */
+export function buildSensemakingSystem(courseContext: string, opts: SenseOptions = {}): string {
+  let rules = sensemakingRules(gapRule(opts.minGapS));
+  if (opts.frictionMoves) rules = `${rules}\n\n${SENSEMAKING_FRICTION_RULES}`;
+  // The disclosure policy answers a disclosure with a nod, so it brings the nod with it.
+  if (opts.acknowledge || opts.disclosurePolicy) rules = `${rules}\n\n${SENSEMAKING_ACK_RULES}`;
+  if (opts.disclosurePolicy) rules = `${rules}\n\n${SENSEMAKING_DISCLOSURE_RULES}`;
+  return `${personaText(opts.frictionMoves)}\n\n${courseContext}\n\n${rules}`;
 }
 
 export const SENSEMAKING_SYSTEM = buildSensemakingSystem(COURSE_CONTEXT_DEFAULT);
@@ -210,19 +351,22 @@ export interface SensemakingSlots {
   recent_kairos_contributions: string;
   readings_text: string;
   rag_context: string;
+  /** With the `balance` setting on: one line with each anonymous voice's turns and words (balance.ts). */
+  speaker_balance?: string;
 }
 
 export function sensemakingUser(s: SensemakingSlots): string {
   const recentKairos = s.recent_kairos_contributions.trim()
     ? s.recent_kairos_contributions
     : '(You have not spoken yet this session.)';
+  const balance = s.speaker_balance ? `\n\n${s.speaker_balance}` : '';
   return `## Transcript (last 90 seconds) — THIS IS PRIMARY
 
 Each line is prefixed with a 1-based index. When you raise / update / replace,
 return the indices of the utterances you are actually responding to in
 "trigger_utterance_indices" (typically 1-3, chronological).
 
-${s.recent_transcript}
+${s.recent_transcript}${balance}
 
 ## Current thread (if any)
 
@@ -247,6 +391,18 @@ Respond to what was actually said. Cite readings only when a specific passage ge
 Output the JSON object now.`;
 }
 
+/** A held-back thought stays on offer to sense-making as long as the transcript it came from (90 s). */
+export const HELD_THOUGHT_S = 90;
+
+/** What sense-making is told, under "Current thread", about a raise the timing gate held back; null
+ *  when there is none, or it's older than HELD_THOUGHT_S. */
+export function heldThreadNote(held: { hook: string; angle: string; at: number } | null, now = Date.now()): string | null {
+  if (!held) return null;
+  const ago = Math.max(0, Math.round((now - held.at) / 1000));
+  if (ago > HELD_THOUGHT_S) return null;
+  return `None. (${ago}s ago you wanted to raise "${held.hook}" (${held.angle}), but a timing rule kept your hand down. Raise it again only if it still fits what's being said now.)`;
+}
+
 // ── Loop 3: Drafting ───────────────────────────────────────────
 
 /**
@@ -254,7 +410,7 @@ Output the JSON object now.`;
  * angles when raising a thread; drafting injects the matching pair so the
  * model gets the most relevant tone calibration instead of all 8.
  */
-export const DRAFTING_EXEMPLARS: Record<'challenge' | 'surface' | 'question' | 'connect', string[]> = {
+export const DRAFTING_EXEMPLARS: Record<'challenge' | 'surface' | 'question' | 'connect' | 'invite' | 'counter', string[]> = {
   challenge: [
     `"Are we sure the chatbot is making people less lonely, or are lonely people just the ones who use chatbots more?"`,
     `"The study measured how people felt, not what they did. Does a chatbot that makes someone feel better count as the change the author claims?"`,
@@ -271,16 +427,33 @@ export const DRAFTING_EXEMPLARS: Record<'challenge' | 'surface' | 'question' | '
     `"The first reading says belonging is a basic need. Can a robot meet that need, or only remind you it's missing?"`,
     `"Last week's reading said a home robot joins a whole family, not one child. Does that change who it's supposed to connect?"`,
   ],
+  // The friction moves (friction_moves). "invite" also answers a call-on after a
+  // personal disclosure under the nonverbal disclosure policy.
+  invite: [
+    `"That sounds like a lot to carry. What happened after that?"`,
+    `"Thanks for sharing that. Has anyone else seen something like that happen with someone close to them?"`,
+  ],
+  counter: [
+    `"We all seem to agree. What would someone who thinks a ban backfires say here?"`,
+    `"If a skeptic were in the room, what's the strongest case they'd make against that?"`,
+  ],
 };
 
 /**
  * Resolve any free-form angle string the sense-making model might emit into
- * one of the four exemplar buckets. Falls back to "question" — the most
- * generally useful neutral bucket.
+ * one of the exemplar buckets. Falls back to "question" — the most generally
+ * useful neutral bucket. "invite" and "counter" are the friction moves' buckets:
+ * an angle reads as one of them only when the moves are on, except "invite"
+ * itself, which Kairos also uses after a personal disclosure.
  */
-export function resolveAngleBucket(angle: string): keyof typeof DRAFTING_EXEMPLARS {
+export function resolveAngleBucket(angle: string, frictionMoves = false): keyof typeof DRAFTING_EXEMPLARS {
   const norm = angle.toLowerCase().trim();
   if (!norm) return 'question';
+  if (norm === 'invite') return 'invite';
+  if (frictionMoves) {
+    if (/(invite|story|personal|acknowledg)/.test(norm)) return 'invite';
+    if (/(counter|devil|converg|contrar)/.test(norm)) return 'counter';
+  }
   if (/(challenge|correct|push|press|object)/.test(norm)) return 'challenge';
   if (/(surface|overlook|expose|reveal|name)/.test(norm)) return 'surface';
   if (/(connect|reading|passage|cite|echo|recall)/.test(norm)) return 'connect';
@@ -333,18 +506,33 @@ You output ONLY the contribution text (with optional <<q>> blocks). No
 preamble, no explanation, no quotation marks around the whole thing.
 Just the words Kairos will say (plus any <<q>> markers).`;
 
+const DRAFTING_INVITE_RULE = `If your angle is "invite": open with a brief, warm acknowledgement of a
+few words, then ask one open question that invites the speaker, or the room,
+to say more. Never evaluate, correct or analyze the story, and do not steer
+it toward a reading unless the speaker already has.`;
+
+const DRAFTING_COUNTER_RULE = `If your angle is "counter": put the strongest objection the room has not
+voiced as a question. Make clear it is a view worth hearing, not your own
+verdict.`;
+
 /**
  * Render the drafting system prompt against an explicit course context.
  *
  * If `angle` is supplied, only the matching exemplar bucket is injected
- * (typical case at call time). If omitted, all four buckets ship as a
- * compendium — handy for snapshots and tests.
+ * (typical case at call time). If omitted, all the buckets ship as a
+ * compendium — handy for snapshots and tests. `opts` are the session's
+ * settings that change what Kairos says (speechOptionsFor).
  */
-export function buildDraftingSystem(courseContext: string, angle?: string): string {
-  const exemplarBlock = angle === undefined
-    ? formatAllExemplars()
-    : formatExemplarBucket(resolveAngleBucket(angle));
-  return `${PERSONA}\n\n${courseContext}\n\n${DRAFTING_RULES}\n\n${exemplarBlock}`;
+export function buildDraftingSystem(courseContext: string, angle?: string, opts: SpeechOptions = {}): string {
+  const bucket = angle === undefined ? undefined : resolveAngleBucket(angle, opts.frictionMoves);
+  const exemplarBlock = bucket === undefined
+    ? formatAllExemplars(opts.frictionMoves)
+    : formatExemplarBucket(bucket);
+  let rules = DRAFTING_RULES;
+  if (opts.frictionMoves) rules = `${rules}\n\n${DRAFTING_INVITE_RULE}\n\n${DRAFTING_COUNTER_RULE}`;
+  else if (bucket === 'invite') rules = `${rules}\n\n${DRAFTING_INVITE_RULE}`;
+  const language = languageBlock(opts.language);
+  return `${personaText(opts.frictionMoves)}\n\n${courseContext}\n\n${rules}\n\n${exemplarBlock}${language ? `\n\n${language}` : ''}`;
 }
 
 function formatExemplarBucket(bucket: keyof typeof DRAFTING_EXEMPLARS): string {
@@ -358,8 +546,10 @@ function formatExemplarBucket(bucket: keyof typeof DRAFTING_EXEMPLARS): string {
   ].join('\n');
 }
 
-function formatAllExemplars(): string {
-  const buckets: (keyof typeof DRAFTING_EXEMPLARS)[] = ['challenge', 'surface', 'question', 'connect'];
+function formatAllExemplars(frictionMoves = false): string {
+  const buckets: (keyof typeof DRAFTING_EXEMPLARS)[] = frictionMoves
+    ? ['challenge', 'surface', 'question', 'connect', 'invite', 'counter']
+    : ['challenge', 'surface', 'question', 'connect'];
   const blocks = buckets.map((b) => {
     const lines = DRAFTING_EXEMPLARS[b].map((q) => `- ${q}`).join('\n');
     return `[${b}]\n${lines}`;
@@ -612,8 +802,9 @@ Constraints:
 
 Output only the spoken response.`;
 
-/** What Kairos can truthfully say about itself in this session. */
-export interface AboutSession {
+/** What Kairos can truthfully say about itself in this session, and (from SpeechOptions) the
+ *  session settings that change how it answers: its language and the friction moves. */
+export interface AboutSession extends SpeechOptions {
   /** What Kairos speaks through ("jibo", "laptop" or "hologram"); null if the client didn't say. */
   body: string | null;
   /** Whose voice it speaks in ("griffin" is Jibo's own, "elevenlabs" Kairos's, "robot" any robot's own); null if unknown. */
@@ -658,7 +849,8 @@ const UNKNOWN_SESSION: AboutSession = { body: null, voice: null, recording: fals
 
 /** Render the direct-question system prompt against an explicit course context. */
 export function buildDirectQuestionSystem(courseContext: string, about: AboutSession = UNKNOWN_SESSION): string {
-  return `${PERSONA}\n\n${courseContext}\n\n${DIRECT_QUESTION_RULES}\n\n${aboutKairos(about)}`;
+  const language = languageBlock(about.language);
+  return `${personaText(about.frictionMoves)}\n\n${courseContext}\n\n${DIRECT_QUESTION_RULES}\n\n${aboutKairos(about)}${language ? `\n\n${language}` : ''}`;
 }
 
 export const DIRECT_QUESTION_SYSTEM = buildDirectQuestionSystem(COURSE_CONTEXT_DEFAULT);
