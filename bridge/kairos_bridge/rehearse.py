@@ -297,7 +297,7 @@ class Rehearsal:
                  recording_notice: Optional[str] = None, call_on_after: float = 3.0, gap_s: float = 1.0,
                  pace: float = 1.0, wait_for_kairos: bool = True, quiet_s: float = 10.0, tail_s: float = 60.0,
                  connect_s: float = 20.0, send_context: bool = True, keep_audio: bool = False,
-                 on_bridge=None, out: Callable[[str], None] = print):
+                 on_bridge=None, out: Optional[Callable[[str], None]] = None):
         """`synth(text, speaker_number)` returns 16 kHz 16-bit PCM for a line (default: SystemSpeech).
         `pace` scales every wait (0.2 plays five times faster; for tests with a local recognizer).
         `on_bridge`: an async function called with the Bridge once it exists (a phone remote, say)."""
@@ -307,7 +307,8 @@ class Rehearsal:
         self.settings, self.record, self.recording_notice = settings or {}, record, recording_notice
         self.call_on_after, self.gap_s, self.pace = call_on_after, gap_s, pace
         self.wait_for_kairos, self.quiet_s, self.tail_s, self.connect_s = wait_for_kairos, quiet_s, tail_s, connect_s
-        self.send_context, self.out = send_context, out
+        self.send_context = send_context
+        self.out = out or (lambda line: print(line, flush=True))  # flushed, so a log file follows along
         self.body = RehearsalBody(pace=pace, keep_audio=keep_audio)
         self.result = Result()
         self.pcm = b""

@@ -324,7 +324,10 @@ const SETTING_NAMES: Record<string, string> = {
   raise_threshold: 'Raise threshold',
   language: 'Language',
   balance: 'Favour quieter voices',
+  friction_moves: 'Friction moves',
 };
+
+const sentenceCase = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** How many contributions of a kind, in words. */
 function kindCount(kind: string, n: number): string {
@@ -365,7 +368,7 @@ function sections(r: SessionReport) {
     const prefix = r.conditions.length > 1 ? `Condition ${i + 1}: ` : '';
     for (const [k, v] of Object.entries(c)) {
       if (k === 'at' || k === 'session' || v === null || v === undefined) continue;
-      settings.push([`${prefix}${SETTING_NAMES[k] ?? k.replace(/_/g, ' ')}`, value(v)]);
+      settings.push([`${prefix}${SETTING_NAMES[k] ?? sentenceCase(k.replace(/_/g, ' '))}`, value(v)]);
     }
   });
   const run = r.meta.settings ?? {};
