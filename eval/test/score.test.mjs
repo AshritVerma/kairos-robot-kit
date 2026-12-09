@@ -1,5 +1,5 @@
 // The scorer on small invented runs, in the earlier harness's format and in
-// this one's: every Table 2 row, the timing measures, codes and fingerprints.
+// this one's: every Table 1 row, the timing measures, codes and fingerprints.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -102,7 +102,7 @@ test('the scenes file keeps 14 scenes with their kinds, and names Kairos', () =>
   for (const p of data.scenes[11].caught_if) new RegExp(p, 'i');
 });
 
-test('scores the earlier format: Table 2 rows, confidence, gap, readiness, questions, slip', () => {
+test('scores the earlier format: Table 1 rows, confidence, gap, readiness, questions, slip', () => {
   const { runs, warnings } = findRuns([dir]);
   assert.deepEqual(warnings, []);
   assert.equal(runs.length, 2);

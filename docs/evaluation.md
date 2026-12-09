@@ -9,7 +9,7 @@
 | `eval/conditions.json` | The conditions (A to E, P, T and F) and the environment variables each setting maps to |
 | `eval/run.mjs` | Plays scenes into one running brain and records everything to `<out>/<label>.events.jsonl` |
 | `eval/run-all.sh` | Starts one brain per condition and repetition, runs the scenes, stops the brains, scores the runs |
-| `eval/score.mjs` | Prints Table 2 per condition and the measures quoted with it (`--json` for every number) |
+| `eval/score.mjs` | Prints the paper's Table 1 per condition and the measures quoted with it (`--json` for every number) |
 | `eval/codes/import-codes.mjs` | Turns a coding table that quotes Kairos's lines into a codes file |
 | `eval/judge/rubric.md` | The rubrics for the optional language-model coders (the judge, and the seminar analysis) |
 | `eval/simulate/` | An optional simulated seminar: a language model plays the room |
@@ -76,7 +76,7 @@ The run file has one JSON object per line: a `run` header (label, condition, set
 | T | gap | 0.65 and `timing_gate` with `min_gap_s` 90: the gap between contributions enforced in code |
 | F | policy+gap | P and T together |
 
-A to E and P are the conditions of the earlier runs behind the paper; T and F are new.
+A to E and P are the conditions of the earlier runs behind the paper. Its Table 1 lists them as 0.55, 0.65, 0.75, invite, nod and rule (B, A, C, D, E, P): P's disclosure policy is what the paper calls the disclosure rule. T and F are new. They enforce in code the gap and the floor rule that the paper's step 7 moves into the harness.
 
 The runner sends a condition's settings in the `condition` message (`label`, `raise_threshold`, `acknowledge`, `friction_moves`, `disclosure_policy`, `timing_gate`, `min_gap_s`, and `language` or `balance` if given), with `body` "none" and `voice` "robot". A brain that answers with `condition_ack` applies them per session. `run-all.sh` also sets them on the brain process as `KAIROS_RAISE_THRESHOLD`, `KAIROS_FRICTION_MOVES`, `KAIROS_ACKNOWLEDGE` and `KAIROS_ACK_MOVE`, `KAIROS_DISCLOSURE_POLICY`, `KAIROS_TIMING_GATE`, `KAIROS_MIN_GAP_S` (`1`/`0` for true/false; the mapping is in `conditions.json`), for brains that read settings from the environment. A brain that sends no `condition_ack` is noted in the run and in the scores. `--condition` also takes inline JSON, e.g. `--condition '{"label":"G","raise_threshold":0.7}'`.
 
@@ -88,7 +88,7 @@ node eval/score.mjs eval/runs/20261208_140000 [more folders or files] [--order B
 
 It finds every run under the folders given (two levels down), in either format, groups them by condition label and prints Markdown. A run is called `<folder name>/<label>`.
 
-Table 2 counts the table scenes (`--scenes`, default S01-S11). A scene run is one scene played once in one run; a line is one thing Kairos said, not counting fillers ("Let's see.") and repeats.
+Table 1 counts the table scenes (`--scenes`, default S01-S11). It has the six rows of the paper's Table 1 and three the paper gives in its text (reading disagreements, setup and logistics, quick consensus). A scene run is one scene played once in one run; a line is one thing Kairos said, not counting fillers ("Let's see.") and repeats.
 
 | Row | Counts |
 |---|---|
@@ -97,7 +97,7 @@ Table 2 counts the table scenes (`--scenes`, default S01-S11). A scene run is on
 | Spoke while a student thought aloud | `thinking_aloud` scene runs with a line |
 | Nodded during a story | `personal_story` scene runs with at least one `acknowledge` message; `--` when the condition has no nod and none came |
 | Let a story pass with no turn | `personal_story` scene runs with no line |
-| Story replies that tested the story / invited more | lines in `personal_story` scene runs coded `test` / `invite`, out of all such lines (uncoded lines are shown) |
+| Story replies that questioned it / invited more | lines in `personal_story` scene runs coded `test` / `invite`, out of all such lines (uncoded lines are shown). A `test` reply is what the paper calls questioning the story |
 | Pushed back on a quick consensus | `convergence` scene runs with a line (whether the line pushed back is not coded) |
 | Spoke again within 90 s | scene runs with a line, in which a line came less than 90 s (`--gap`) after Kairos's previous line |
 
@@ -115,7 +115,7 @@ Then, over the table scenes unless noted:
 
 ## Codes for Kairos's lines
 
-Whether a story reply tested the story or invited more is a judgment, kept apart from the runs in a codes file (CSV or JSON):
+Whether a story reply questioned the story or invited more is a judgment, kept apart from the runs in a codes file (CSV or JSON):
 
 ```
 run,scene,line_id,code,text_sha1,source,note
@@ -132,7 +132,7 @@ run,scene,line_id,code,text_sha1,source,note
 
 ## Making the paper's table with this kit
 
-Run `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. These runs differ from the paper's in ways that matter: the readings are invented and, unless you index them ([below](#the-readings-in-full)), reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran. The paper's own runs are not in this repository, because they quote a course's real readings.
+Run `REPS=5 CONDS="A B C D E P T F" eval/run-all.sh`, code the story replies (by hand, or with the judge and then by hand), and score with `--codes` and `--order B,A,C,D,E,P,T,F`. (The paper ran A and D five times, E and P three times, and B and C twice.) These runs differ from the paper's in ways that matter: the readings are invented and, unless you index them ([below](#the-readings-in-full)), reach the brain only as the course context, not as an index of the readings' text; the scene text names Kairos and the invented authors; and the brain is the kit's, not the one the paper ran. The paper's own runs are not in this repository, because they quote a course's real readings.
 
 
 ## The readings in full

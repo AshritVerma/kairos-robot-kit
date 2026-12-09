@@ -23,7 +23,7 @@ Start the brain first (the repository's top-level README; it runs without API ke
 | `ros2` | a template that maps everything onto ROS 2 topics | a ROS 2 install |
 | `fake` | only records what it is asked to do; for tests and dry runs | |
 
-Jibo has run Kairos in a short pilot. The other robot bodies have not been on hardware yet; all of them, Jibo included, are tested against stand-ins for each robot's API. To write a body for another robot, subclass `Body` and give it `show(cue)` and `say(text)`: [docs/adapters.md](../docs/adapters.md).
+Jibo has run Kairos in informal tabletop tests during development. The other robot bodies have not been on hardware yet; all of them, Jibo included, are tested against stand-ins for each robot's API. To write a body for another robot, subclass `Body` and give it `show(cue)` and `say(text)`: [docs/adapters.md](../docs/adapters.md).
 
 ```python
 import asyncio

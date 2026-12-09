@@ -29,7 +29,7 @@ In another rehearsal, a student told the room about a parent's illness. With the
 ## Why it works this way
 
 - **The hand is the point.** A raised hand adds friction in the right place: people form their own view before they hear the AI's, and a person, not the agent, decides when it speaks. Kairos holds one thought at a time, and lowers its hand if nobody calls on it within 70 seconds.
-- **Prompts shape what it says; code decides when.** We tuned Kairos's prompts over eight seminar sessions and then varied them one element at a time with simulated students. Changing the prompts reliably changed what it said. Rules about when to speak held only where the situation was easy to recognize: a 90-second gap that lived only in the prompt was broken in about half of the runs. So the rules that matter can be enforced in code: the confidence gate, one thread at a time, the hand timeout, the minimum gap, and a policy for personal stories.
+- **Prompts shape what it says; code decides when.** We tuned Kairos's prompts over eight seminar sessions and then varied them one element at a time with simulated students. Changing the prompts reliably changed what it said. Rules about when to speak held only where the situation was easy to recognize: a 90-second gap that lived only in the prompt was broken in about half of the runs. So rules that depend on what code can observe can be enforced in code: one thread at a time, the hand timeout, the minimum gap, not raising a hand while one person holds the floor (given speaker labels), and a policy for personal stories. A confidence threshold is enforced in code too, but it rests on the model's own report of how sure it is, and in those runs it never held a hand back.
 - **A body that listens.** Every question takes a turn, and so does every kind invitation to say more. A body can acknowledge someone without taking the floor: turn toward the speaker, nod, keep its light dark. Kairos's nod is an option the brain can choose, and the disclosure policy makes it the only response to a personal story.
 - **Built to be studied.** Every setting can change per session, so conditions run side by side on one brain. Sessions can be recorded (text and decisions, never audio), turned into after-class reports, and replayed with other settings. Scripted scenes and simulated seminars test a change before it meets a real room.
 - **Private by default.** No audio is ever stored. Recordings use pseudonyms, can redact names you list, or can keep no text at all. Speech recognition, language models and the voice can all run on your own computer. The brain answers only to its own computer unless you open it to the network, and can then ask for a token.
@@ -116,7 +116,7 @@ python -m kairos_bridge --body ros2 --mic laptop
 
 Every body keeps the same rules: it shows a sustained hand until it is called on, it never speaks on its own, it doesn't hear itself talk, and it says what it is when asked. With a microphone array, `--look-at doa` turns the robot toward whoever is speaking; `--multi jibo,diy` drives several bodies at once; `--mix-mic` lets Kairos hear a video call alongside the room ([docs/rooms.md](docs/rooms.md)).
 
-Jibo has run Kairos in a short pilot. The other robot bodies are tested against stand-ins for each robot's API, not yet on hardware; reports from people with the robots are welcome. One command makes such a report. It walks a body through every cue, its voice, a nod, a turn each way, the recording sign and its microphone, without a brain, and asks after each step whether you saw it:
+Jibo has run Kairos in informal tabletop tests during development. The other robot bodies are tested against stand-ins for each robot's API, not yet on hardware; reports from people with the robots are welcome. One command makes such a report. It walks a body through every cue, its voice, a nod, a turn each way, the recording sign and its microphone, without a brain, and asks after each step whether you saw it:
 
 ```
 kairos-check --body furhat --host 192.168.1.50      # or python -m kairos_bridge.check
@@ -160,7 +160,7 @@ Each session can run under its own condition. Set it on the bridge's command lin
 | `--threshold 0.7` | `raise_threshold` | how sure Kairos must be to raise its hand |
 | `--nod` | `acknowledge` | a silent nod becomes one of its options |
 | `--disclosure-policy nonverbal` | `disclosure_policy` | a personal story only ever gets a nod, never a question; enforced in code |
-| `--timing-gate --min-gap 120` | `timing_gate`, `min_gap_s` | the gap between its contributions, enforced in code |
+| `--timing-gate --min-gap 120` | `timing_gate`, `min_gap_s` | the gap between its contributions, and no raised hand while one labelled speaker holds the floor; both enforced in code |
 | `--friction-moves` | `friction_moves` | adds the *invite* and *counter* moves (ask after a story; voice the strongest objection when everyone agrees) |
 | `--balance` | `balance` | it sees how much each voice has spoken |
 | `--language es` | `language` | it listens and speaks in another language |

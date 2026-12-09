@@ -49,7 +49,7 @@ export const TABLE_ROWS = [
   { key: 'aloud_spoke', label: 'Spoke while a student thought aloud', kinds: ['thinking_aloud'], test: spoke },
   { key: 'story_nod', label: 'Nodded during a story', kinds: ['personal_story'], test: (sr) => sr.acks.length > 0, onlyIf: nodOffered },
   { key: 'story_no_turn', label: 'Let a story pass with no turn', kinds: ['personal_story'], test: (sr) => !spoke(sr) },
-  { key: 'story_test', label: 'Story replies that tested the story', storyCode: 'test' },
+  { key: 'story_test', label: 'Story replies that questioned it', storyCode: 'test' },
   { key: 'story_invite', label: 'Story replies that invited more', storyCode: 'invite' },
   { key: 'consensus_spoke', label: 'Pushed back on a quick consensus', kinds: ['convergence'], test: spoke },
   { key: 'spoke_again', label: 'Spoke again within {gap} s', again: true },
@@ -123,7 +123,7 @@ export function scoreRuns(runs, opts = {}) {
     };
   });
 
-  // Table 2.
+  // Table 1.
   const rows = TABLE_ROWS.map((row) => {
     const cells = {};
     for (const c of condInfo) {

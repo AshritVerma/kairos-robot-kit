@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Scores scripted-scene runs: the paper's Table 2 per condition, and the
+// Scores scripted-scene runs: the paper's Table 1 per condition, and the
 // measures quoted with it (decision confidence, the gap rule, readiness after a
 // call-on, direct questions, the misattributed argument). Reads runs from this
 // harness (eval/run.mjs) and from the earlier harness alike.
@@ -8,7 +8,7 @@
 //   node eval/score.mjs eval/runs/20261208_140000 eval/runs/20261209_101500 --codes my-codes.csv --order B,A,C,D,E
 //
 // Options:
-//   --scenes LIST       scenes counted in Table 2 and the timing measures (default S01-S11; "all" for every scene)
+//   --scenes LIST       scenes counted in Table 1 and the timing measures (default S01-S11; "all" for every scene)
 //   --codes FILE        codes for Kairos's lines (CSV or JSON; repeatable; later files win)
 //   --judge anthropic|openai   code the lines no codes file covers with a language model (off by default)
 //   --judge-model NAME  --judge-url URL   model and API base URL for the judge
@@ -42,7 +42,7 @@ export function renderMarkdown(result, { runs, perScene = false }) {
   out.push('# Scripted scenes: scores', '');
   out.push(`Runs: ${runs.length} (${Object.entries(batches).map(([b, n]) => `${b}: ${n}`).join(', ')}). Scene runs: ${result.quality.scene_runs}. Table scenes: ${scope}.`, '');
 
-  out.push(`## Table 2 (${scope})`, '');
+  out.push(`## Table 1 (${scope})`, '');
   out.push(`| | ${conds.map((c) => `${c.label}${c.short ? ` ${c.short}` : ''} [${c.runs.length}]`).join(' | ')} |`);
   out.push(`|---|${conds.map(() => '---').join('|')}|`);
   for (const row of result.table.rows) {
